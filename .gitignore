@@ -62,3 +62,11 @@ GoogleService-Info.plist
 **/GoogleService-Info.plist
 firebase.json
 .firebaserc
+*.jks
+*.keystore
+!app/android/app/debug.keystore
+*.p12
+*.pfx
+*.key
+*client_secret*.json
+application_default_credentials.json

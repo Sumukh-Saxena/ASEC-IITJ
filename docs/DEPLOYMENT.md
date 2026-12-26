@@ -1,6 +1,6 @@
 # Managed deployment
 
-Each festival edition has an independent database and protected configuration. Use `D:\ASEC` for source and `D:\ASEC-Local` for configuration and operational data.
+Each festival edition has an independent database and protected configuration. Use `D:\ASEC` for source and `D:\ASEC-Local` for configuration and operational data. Select every managed backend command with `--profile`. The backend reads the selected TOML and its sibling `secrets.env`. It rejects ambient overrides for profile-owned keys.
 
 ```text
 D:\ASEC\
@@ -14,6 +14,8 @@ D:\ASEC-Local\
 ```
 
 ## New edition
+
+Use the [profile example](../deploy/deployment.toml.example) and the [private settings example](../deploy/secrets.env.example) for the complete managed schema. The legacy environment example describes the standalone service and tooling settings. Keep those settings out of managed `secrets.env`.
 
 ```powershell
 Set-Location D:\ASEC
@@ -42,6 +44,61 @@ $profile = Join-Path $deploymentRoot 'deployment.toml'
 | Dormant modules | Keep `[modules].ai = false` and `dev_login = false` in deployed environments. |
 
 Give the service account access to the profile, credentials and its operational directories. Restrict the credentials and real roster files to authorized operators. Use distinct profiles, databases and provider settings for testing, staging and production.
+
+### Local environment inventory
+
+All paths in the table are relative to the indicated root. Use a fresh generated Android JSON filename for each export.
+
+| Setting | Testing under `D:\ASEC-Local\testing` | Staging under `D:\ASEC-Local\deployments\asec-staging` | Production under `D:\ASEC-Local\deployments\fest2027` |
+|---|---|---|---|
+| Authoritative settings | `deployment.toml`, `secrets.env` | `deployment.toml`, `secrets.env` | `deployment.toml`, `secrets.env` |
+| Database | `data\test.db` | `data\asec.db`, intended destination | `data\asec.db`, intended destination pending confirmation of the existing database |
+| Android export | `android-debug.json` or a fresh equivalent | Export to `android-release.json` | Export to `android-release.json` |
+| Backend address | `http://localhost:8765` via ADB reverse | Public HTTPS address pending, internal bind `127.0.0.1:8766` | Recovered public HTTPS address in the profile, internal bind `127.0.0.1:8765` |
+| Firebase client | None | `firebase\google-services.json`, pending staging registration | `firebase\google-services.json`, recovered and matched to the profile |
+| Firebase server | None | `firebase\service-account.json`, pending staging credentials | `firebase\service-account.json`, pending matching existing credentials |
+| Notifications | Simulated | FCM, staging project | FCM, production project |
+| Discord | Disabled | Disabled, optional isolated staging application and guild | Disabled, original bot token retained privately |
+| Roster | Synthetic records seeded in the database | `roster\` for consenting test participants | `roster\` for protected festival inputs |
+| Backups and logs | `backups\`, `logs\asec.log` | `backups\`, `logs\asec.log` | `backups\`, `logs\asec.log` |
+| Signing | Repository debug key | Separate non-production key pending | Existing external Gradle user properties and protected release keystore |
+
+The original `D:\ASEC\.env` is a legacy record. Managed commands do not source it. A byte-for-byte private backup is at `D:\ASEC-Local\private-backups\fest2027.legacy.env`. Maintain the production Android Firebase client file under the production deployment directory. The ignored historical copy under `app\android\app` is preserved. The managed Gradle build selects the client file in the Android export.
+
+### Legacy migration reference
+
+| Legacy key | Managed destination | Recovery |
+|---|---|---|
+| `ASEC_PRODUCTION` | `deployment.toml` → `festival.environment` | Production selection recovered. The loader also enables production security guards for staging. |
+| `ASEC_DB_PATH` | `deployment.toml` → `database.path` | Original field was empty. Confirm the actual database with its owner before pointing the profile at it or initializing a fresh database. |
+| `FESTIVAL_ID` | `deployment.toml` → `festival.id` | Recovered. |
+| `FEST_NAME` | `deployment.toml` → `festival.name` | Recovered. |
+| `ALLOWED_EMAIL_DOMAIN` | `deployment.toml` → `festival.allowed_email_domain` | Recovered for production. Staging uses the same institute sign-in policy with a separate roster. |
+| `FIREBASE_PROJECT_ID`, `FCM_PROJECT_ID` | `deployment.toml` → `firebase.project_id` | Both matched the production client file. A managed profile uses one Firebase project for verification and delivery. |
+| `PUBLIC_BASE_URL` | `deployment.toml` → `backend.public_url` | HTTPS value recovered. Hosting and certificate availability require live verification. |
+| `API_RATE_LIMIT_HMAC_KEY` | `secrets.env` → `API_RATE_LIMIT_HMAC_KEY` | Existing production and testing keys preserved. A separate staging key was created. |
+| `API_TRUSTED_PROXY_CIDRS` | `deployment.toml` → `policy.trusted_proxy_cidrs` | Recovered for production. Confirm it against the proxy before activation. |
+| `DISCORD_GUILD_ID`, `DISCORD_CLIENT_ID`, `DISCORD_PUBLIC_KEY` | `deployment.toml` → `discord.guild_id`, `discord.client_id`, `discord.public_key` | Original fields were empty. Required only if Discord is enabled. Obtain the guild ID from the target server and the application ID and public key from the Discord Developer Portal. |
+| `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET` | `secrets.env` → same names | Bot token recovered. Client secret was empty. Obtain the existing application's OAuth client secret from its protected records if Discord is needed. |
+
+The managed FCM sender requires the project-matched service-account JSON explicitly selected by `firebase.service_account`. Google application-default user credentials, metadata credentials and the legacy Linux `FCM_SERVICE_ACCOUNT_FILE` wrapper do not supply that field. If the existing matching private file cannot be located, the Firebase project owner must provide an approved credential for the protected path. Keep all server credentials outside the Android configuration.
+
+### Settings and lifecycle
+
+| File or key group | When changes take effect |
+|---|---|
+| `festival.*`, `database.*`, `logging.*` and `policy.*` | Restart the API and delivery worker that use the profile. A database path change also needs a matching edition identity. Re-export and rebuild the synthetic APK if its exported festival metadata or identities change. |
+| `backend.host`, `backend.port`, `backend.allow_non_loopback` | Restart the API and update the reverse proxy when applicable. |
+| `backend.public_url` | Restart the API, update TLS/routing, regenerate Android settings and rebuild. Update Discord endpoint and redirect URLs if enabled. |
+| `firebase.project_id`, `firebase.google_web_client_id`, `firebase.client_config` | Regenerate Android settings and rebuild. Restart API and delivery when the selected project changes. A package or signing certificate change requires Android registration and a refreshed client file for that environment. |
+| `firebase.service_account`, `modules.notifications` | Restart the delivery worker and restart the API after a managed profile change. The service account stays on the backend. |
+| `modules.dev_login`, `ASEC_DEV_LOGIN_SECRET`, `API_RATE_LIMIT_HMAC_KEY` | Restart the API. The dev login secret stays in `secrets.env`. |
+| `discord.*`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET` | Restart the API and any Discord-consuming process. Re-register the guild command when enabling it or targeting a different application or guild. |
+| `ASEC_ANDROID_CONFIG` | Required for managed Android builds. Point it to the fresh JSON export from the selected profile. |
+| `ASEC_RELEASE_STORE_FILE`, `ASEC_RELEASE_STORE_PASSWORD`, `ASEC_RELEASE_KEY_ALIAS`, `ASEC_RELEASE_KEY_PASSWORD` | Required for release builds. Their external Gradle properties are `asecReleaseStoreFile`, `asecReleaseStorePassword`, `asecReleaseKeyAlias`, and `asecReleaseKeyPassword`. Rebuild for signing changes. Preserve the production signing identity for updates. |
+| `versionName`, `versionCode` | Required in `app\android\release-version.properties`. Rebuild after a version change. |
+
+The current code validates `com.asec.app` for Firebase and builds that application ID in every variant. A future release slice can use `com.asec.app.debug` for synthetic builds without Firebase and `com.asec.app.staging` for campus builds. Staging needs its own Android Firebase registration, signer SHA-1 and SHA-256 in the staging project, Google sign-in enabled, the matching web OAuth client, and a refreshed `google-services.json`. Preserve the production package and its existing certificate registration.
 
 After configuring the profile:
 
