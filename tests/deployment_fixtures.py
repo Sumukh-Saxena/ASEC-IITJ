@@ -107,7 +107,7 @@ def write_profile(
     write_secrets: bool = True,
     client_config_file_project_id: str = SYNTHETIC_PROJECT_ID,
     client_config_web_client_id: str = SYNTHETIC_WEB_CLIENT_ID,
-    client_config_package: str | None = SYNTHETIC_ANDROID_PACKAGE,
+    client_config_package: str | None = ...,
     service_account_file_project_id: str = SYNTHETIC_PROJECT_ID,
     extra_sections: str = "",
 ) -> Path:
@@ -153,11 +153,17 @@ def write_profile(
     if firebase:
         cfg_path = root / client_config
         if not cfg_path.exists():
+            package = client_config_package
+            if package is ...:
+                package = (
+                    "com.asec.app.staging"
+                    if environment == "staging" else SYNTHETIC_ANDROID_PACKAGE
+                )
             write_google_services(
                 cfg_path,
                 project_id=client_config_file_project_id,
                 web_client_id=client_config_web_client_id,
-                package_name=client_config_package,
+                package_name=package,
                 include_web_client=client_config_web_client_id != "",
             )
         sa_path = root / service_account

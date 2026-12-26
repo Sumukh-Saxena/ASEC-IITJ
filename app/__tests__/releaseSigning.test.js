@@ -4,10 +4,14 @@ describe('Android release instructions', () => {
   const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
   const releaseGuide = fs.readFileSync('../docs/RELEASE.md', 'utf8');
 
-  it('build helper initializes local config and invokes the release Gradle task', () => {
-    expect(packageJson.scripts['build:android:release']).toMatch(
-      /ensure-local-config\.js.*assembleRelease/,
-    );
+  it('uses explicit Gradle build variants', () => {
+    expect(packageJson.scripts['build:android']).toMatch(/assembleSyntheticDebug/);
+    expect(packageJson.scripts['build:android:staging']).toMatch(/assembleStagingRelease/);
+    expect(packageJson.scripts['build:android:release']).toMatch(/assembleProductionRelease/);
+    const gradle = fs.readFileSync('android/app/build.gradle', 'utf8');
+    expect(gradle).toMatch(/variant\.enable = selection != null/);
+    expect(gradle).toMatch(/signing\.properties/);
+    expect(gradle).toMatch(/fingerprints\[1\] == productionSha256/);
   });
 
   it('normalizes Metro root when Gradle launches through a Windows drive alias', () => {

@@ -99,6 +99,11 @@ ENVIRONMENTS = (ENVIRONMENT_PRODUCTION, ENVIRONMENT_STAGING, ENVIRONMENT_TESTING
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 ANDROID_TEST_API_URL = "http://localhost:8765"
 ANDROID_PACKAGE = "com.asec.app"
+ANDROID_PACKAGES = {
+    ENVIRONMENT_TESTING: "com.asec.app.debug",
+    ENVIRONMENT_STAGING: "com.asec.app.staging",
+    ENVIRONMENT_PRODUCTION: ANDROID_PACKAGE,
+}
 PROVENANCE_REAL = "real"
 PROVENANCE_SYNTHETIC = "synthetic"
 
@@ -418,11 +423,36 @@ def _read_bounded_text(path: Path, label: str) -> str:
         raise DeploymentError(f"{label} file could not be read") from error
 
 
+def require_isolated_firebase_project(profile_path: Path, environment: str, project: str) -> None:
+    """Reject shared routing when both profiles are in the same managed root."""
+    root = profile_path.parent.parent
+    if root.name != "deployments":
+        return
+    other_environment = (
+        ENVIRONMENT_PRODUCTION if environment == ENVIRONMENT_STAGING else ENVIRONMENT_STAGING
+    )
+    for sibling in root.glob("*/deployment.toml"):
+        if sibling == profile_path:
+            continue
+        try:
+            data = _load_toml(sibling)
+            festival = _table(data, "festival", required=False)
+            firebase = _table(data, "firebase", required=False)
+        except DeploymentError:
+            continue
+        if (
+            festival.get("environment") == other_environment
+            and firebase.get("project_id") == project
+        ):
+            raise DeploymentError("Staging and production require separate Firebase projects")
+
+
 def validate_google_services(
     path: Path,
     *,
     expected_project_id: str,
     expected_web_client_id: str,
+    expected_package: str = ANDROID_PACKAGE,
 ) -> None:
     """Validate the public Android Firebase config against the profile.
 
@@ -452,7 +482,7 @@ def validate_google_services(
             continue
         info = client.get("client_info")
         android = info.get("android_client_info") if isinstance(info, dict) else None
-        if not isinstance(android, dict) or android.get("package_name") != ANDROID_PACKAGE:
+        if not isinstance(android, dict) or android.get("package_name") != expected_package:
             continue
         found_android_package = True
         oauth = client.get("oauth_client")
@@ -653,6 +683,7 @@ def load_deployment_profile(
             )
         firebase_project = firebase_project or ""
         web_client_id = web_client_id or ""
+        require_isolated_firebase_project(profile_path, environment, firebase_project)
         client_config_path = resolve_profile_path(
             client_config_text or "", base=root
         )
@@ -663,6 +694,7 @@ def load_deployment_profile(
             client_config_path,
             expected_project_id=firebase_project,
             expected_web_client_id=web_client_id,
+            expected_package=ANDROID_PACKAGES[environment],
         )
         service_account_json = validate_service_account_json(
             service_account_path, expected_project_id=firebase_project
@@ -978,9 +1010,13 @@ def _write_new_file(path: Path, text: str, *, private: bool = False) -> None:
         raise DeploymentError(f"refusing to overwrite existing file: {path.name}") from error
 
 
-def init_deployment(root: str | Path, edition_id: str) -> list[Path]:
-    """Scaffold a new production deployment directory without overwriting."""
+def init_deployment(
+    root: str | Path, edition_id: str, *, environment: str = ENVIRONMENT_PRODUCTION
+) -> list[Path]:
+    """Scaffold a new deployed environment without overwriting."""
     base = Path(root).resolve()
+    if environment not in (ENVIRONMENT_PRODUCTION, ENVIRONMENT_STAGING):
+        raise DeploymentError("deployment-init requires staging or production")
     if not _EDITION_ID.fullmatch(edition_id):
         raise DeploymentError(
             "--id must be a lowercase identifier of 1-64 characters"
@@ -996,6 +1032,7 @@ def init_deployment(root: str | Path, edition_id: str) -> list[Path]:
     created: list[Path] = []
     for directory in (
         base / "shared" / "firebase",
+        deployment / "firebase",
         deployment / "data",
         deployment / "backups",
         deployment / "logs",
@@ -1009,13 +1046,13 @@ def init_deployment(root: str | Path, edition_id: str) -> list[Path]:
 [festival]
 id = "{edition_id}"
 name = "{edition_id}"
-environment = "production"
+environment = "{environment}"
 timezone = "Asia/Kolkata"
 allowed_email_domain = "example.edu.in"
 
 [backend]
 host = "127.0.0.1"
-port = 8765
+port = {8766 if environment == ENVIRONMENT_STAGING else 8765}
 # public_url = "https://asec.example.edu"
 
 [database]
@@ -1025,8 +1062,8 @@ backup_directory = "backups"
 [firebase]
 project_id = ""
 google_web_client_id = ""
-client_config = "../../shared/firebase/google-services.json"
-service_account = "../../shared/firebase/service-account.json"
+client_config = "firebase/google-services.json"
+service_account = "firebase/service-account.json"
 
 [discord]
 enabled = false

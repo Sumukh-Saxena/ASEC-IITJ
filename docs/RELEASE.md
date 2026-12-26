@@ -1,89 +1,64 @@
 # Android release build and signing
 
-This guide builds a signed Android APK for owner-controlled distribution. It does not publish the app to an app store. S11 uses an owner-managed release key; Codex must not access that key or its passwords.
+| Build | Gradle task | Package and installed label | Signing |
+|---|---|---|---|
+| Synthetic | assembleSyntheticDebug | com.asec.app.debug · ASEC Synthetic | Repository debug key |
+| Staging | assembleStagingRelease | com.asec.app.staging · ASEC Staging | Persistent staging key |
+| Production | assembleProductionRelease | com.asec.app · ASEC | Existing production key |
 
-## Protect the release key
+Synthetic uses Metro and ADB reverse for the loopback sandbox. Staging and production embed a JavaScript bundle and use HTTPS. The packages can coexist. Production updates retain the previous signing identity and require an appropriate version code.
 
-**Back up the release keystore and passwords securely. If the signing key is lost, volunteers must uninstall and reinstall the app to move to a build signed with a replacement key. Android will not accept an update signed with a different key over the installed app.**
+## Build on Windows
 
-Use the owner's existing release keystore for upgrades. For a first release with no existing signing key, the owner can create a keystore outside the repository. `keytool` prompts for passwords because none are passed on the command line.
-
-```powershell
-New-Item -ItemType Directory -Force -Path "$env:USERPROFILE\.asec"
-keytool -genkeypair -v `
-  -keystore "$env:USERPROFILE\.asec\asec-release.jks" `
-  -alias asec-release -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Store the keystore in a private location outside the repository. Keep an encrypted backup under owner control. Never email it, commit it, place it under `app/android`, or put password values in project `gradle.properties`.
-
-## Configure signing
-
-Supply all four values through the Gradle user properties file outside the repository (normally `$env:USERPROFILE\.gradle\gradle.properties`) or through environment variables. The environment names are `ASEC_RELEASE_STORE_FILE`, `ASEC_RELEASE_STORE_PASSWORD`, `ASEC_RELEASE_KEY_ALIAS`, and `ASEC_RELEASE_KEY_PASSWORD`. The corresponding Gradle user property names are `asecReleaseStoreFile`, `asecReleaseStorePassword`, `asecReleaseKeyAlias`, and `asecReleaseKeyPassword`.
-
-The store file must be an absolute, readable path outside the repository. Keep the user properties file protected by the operating system account. Do not pass signing values with `-P`, put them in project files, print them, or include them in build logs. If any value is missing, a release build stops with the missing variable names; it never uses the debug signer. Debug builds continue to use the development debug keystore.
-
-The release keystore must stay the same for every update distributed to existing installations. Record its certificate fingerprint in the owner’s secure release records after verification; the fingerprint is public certificate metadata, not a password.
-
-## Versioning
-
-Android’s release version is defined only in `app/android/release-version.properties`. The initial values are `versionName=1.0` and `versionCode=1`; `package.json` is Node package metadata and is not the Android release version.
-
-For each distributed APK, increase `versionCode` by exactly one and never reuse or decrease it. Change `versionName` to the corresponding user-facing release (use `MAJOR.MINOR.PATCH` for subsequent releases). Commit the version change with the release source before building.
-
-## Export settings and build
-
-Use the intended production profile and the owner's existing signing configuration. Release builds require a matching Firebase Android configuration.
+Use Node 24, Java 17, the repository wrapper's Gradle 9.4.1, Android SDK platform 37, build-tools 37.0.0, NDK 27.1.12297006, and the committed package lock. Android targets API 36 and supports API 24 or newer. From the checkout, run the following in PowerShell.
 
 ```powershell
 Set-Location D:\ASEC
-$python = 'D:\ASEC\.venv\Scripts\python.exe'
-$edition = 'my-fest-2027'
-$deploymentRoot = "D:\ASEC-Local\deployments\$edition"
-$profile = Join-Path $deploymentRoot 'deployment.toml'
-$env:ASEC_ANDROID_CONFIG = Join-Path $deploymentRoot 'android-release.json'
-
-& $python -m backend --profile $profile doctor
-& $python -m backend --profile $profile android-config --to $env:ASEC_ANDROID_CONFIG
-if ($LASTEXITCODE -ne 0) { throw 'Export settings to a new path before building.' }
-$publicConfig = Get-Content -LiteralPath $env:ASEC_ANDROID_CONFIG -Raw | ConvertFrom-Json
-if (!$publicConfig.apiBaseUrl.StartsWith('https://') -or $publicConfig.testing -or $publicConfig.identities) {
-    throw 'Expected HTTPS production settings without test identities.'
-}
 npm --prefix app ci
-npm --prefix app run build:android:release
+if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+$asec = '.\deploy\windows\Invoke-Asec.ps1'
+& $asec -Environment testing -Action Build -ShortPath -Offline -Abi arm64-v8a
+& $asec -Environment staging -Action Build -ShortPath -Offline -CompileOnly
+& $asec -Environment production -Action Build -ShortPath -Offline
 ```
 
-If Windows path length prevents the build, use an available short drive alias to this checkout. Keep the external settings path in `ASEC_ANDROID_CONFIG`.
+Use -Offline when the Gradle distribution and dependencies are already cached. The wrapper creates a fresh Android export before starting Gradle and removes its temporary drive alias in a finally block. Release builds default to armeabi-v7a, arm64-v8a, x86 and x86_64. Remove the explicit ABI override to build synthetic for all four.
+
+The wrapper copies successful outputs to the selected profile's artifacts directory. The campus build uses asec-staging.apk. The compile-only build uses asec-staging-compile-only.apk, a reserved .invalid HTTPS URL, and no Firebase configuration. It verifies release compilation with the staging signer. Build again without -CompileOnly after staging Firebase and HTTPS are configured.
+
+Production Android compilation uses public HTTPS, Firebase and OAuth settings plus local signing. The backend service-account JSON and database readiness are checked by the backend's doctor and startup commands. They are separate prerequisites for operating the compiled app.
+
+## Signing and versioning
+
+The production build compares the signer to the existing production certificate and to the Android OAuth registration in google-services.json. It reads the four asecReleaseStoreFile, asecReleaseStorePassword, asecReleaseKeyAlias and asecReleaseKeyPassword properties from Gradle's user properties file or their existing ASEC_RELEASE_* environment overrides. Keep the keystore outside the repository.
+
+Staging reads signing.properties beside its deployment.toml. Its keys are storeFile, storePassword, keyAlias and keyPassword. The persistent local keystore is D:\ASEC-Local\deployments\asec-staging\asec-staging.p12. Keep the staging properties and keystore together in protected storage. The staging build rejects the production certificate.
+
+Keep encrypted signing backups under owner control. **If the signing key is lost, users must uninstall and reinstall to move to an APK signed by a replacement key.** If an owner starts a new deployment without a key, keytool -genkeypair prompts for passwords because none are passed on the command line. Preserve both existing ASEC keys.
+
+Set versionName and versionCode in app/android/release-version.properties. For a distributed update, increment the release version code before building and record the package, signer and checksum.
+
+## Verify and install
+
+Choose the APK from the environment's artifacts folder. Discover the installed SDK build-tools rather than assuming a path exists.
 
 ```powershell
-subst R: D:\ASEC
-Set-Location R:\
-npm --prefix app run build:android:release
-Set-Location D:\ASEC
-subst R: /d
-```
-
-## Verify the production APK
-
-```powershell
-Set-Location D:\ASEC
-$apk = 'D:\ASEC\app\android\app\build\outputs\apk\release\app-release.apk'
-$androidSdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
-$toolsDir = Join-Path $androidSdk 'build-tools\37.0.0'
-
-& (Join-Path $toolsDir 'apksigner.bat') verify --print-certs $apk
+$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
+$tools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory |
+    Where-Object { Test-Path (Join-Path $_.FullName 'apksigner.bat') } |
+    Sort-Object { [version]$_.Name } -Descending |
+    Select-Object -First 1 -ExpandProperty FullName
+$apk = 'D:\ASEC-Local\deployments\fest2027\artifacts\asec-production.apk'
+& (Join-Path $tools 'apksigner.bat') verify --print-certs $apk
 if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
-& (Join-Path $toolsDir 'aapt2.exe') dump badging $apk | Select-String '^package:'
+& (Join-Path $tools 'aapt2.exe') dump badging $apk
+if ($LASTEXITCODE -ne 0) { throw 'APK metadata verification failed.' }
+& (Join-Path $tools 'aapt2.exe') dump xmltree $apk --file AndroidManifest.xml
+if ($LASTEXITCODE -ne 0) { throw 'APK manifest verification failed.' }
 Get-FileHash -Algorithm SHA256 -LiteralPath $apk
-
-$apkAnalyzer = Join-Path $androidSdk 'cmdline-tools\latest\bin\apkanalyzer.bat'
-& $apkAnalyzer manifest print $apk | Select-String 'usesCleartextTraffic|networkSecurityConfig|CALL_PHONE'
-& $apkAnalyzer manifest debuggable $apk
-& $apkAnalyzer files list $apk | Select-String 'service.account|secrets\.env|android.debug\.json|\.jks$'
 ```
 
-Compare the certificate fingerprint against the owner's release record. Confirm package `com.asec.app`, version name and code from `app/android/release-version.properties`, and verify the SHA-256 for distribution. Expect `usesCleartextTraffic="false"`, no debug-only network security overlay or `CALL_PHONE` permission, and `debuggable=false`. The file list must contain no server credentials, signing key or debug config. Confirm the exported settings are the intended public Firebase and HTTPS configuration. On a physical device, verify the build opens the Google sign-in flow with no development identity selector. Record the commands and observed results in the release record.
+For release builds check that debuggable and the debug network overlay are absent, cleartext is false, and assets/index.android.bundle is present. All variants must omit CALL_PHONE. Scan ZIP entry names and contents for known backend credentials, signing material and private JSON before distributing an artifact. On a phone verify the installed label, package coexistence, and native dialer behavior. Test Google sign-in and notifications against the corresponding working deployment.
 
 ## Distribution notes
 

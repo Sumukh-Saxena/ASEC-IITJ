@@ -68,13 +68,16 @@ from backend.delivery_lock import (
     ServiceAlreadyRunning,
     WorkerAlreadyRunning,
     api_service_lock,
+    cleanup_lock,
     delivery_lock,
+    service_lock,
     worker_lock,
 )
 from backend.deployment import (
     ENVIRONMENT_TESTING,
     LOOPBACK_HOSTS,
     DeploymentError,
+    DeploymentProfile,
     init_deployment,
     is_profile_config,
     load_deployment_profile,
@@ -188,6 +191,7 @@ _DOCTOR_USAGE = (
 
 _DEPLOYMENT_INIT_USAGE = (
     "usage: python -m backend deployment-init --root <path> --id <edition-id>"
+    " [--environment staging|production]"
 )
 
 _DB_INIT_USAGE = (
@@ -1570,6 +1574,34 @@ def _run_restore(args: Sequence[str]) -> int:
     return 0
 
 
+def _run_managed_migrate(args: Sequence[str], profile: DeploymentProfile) -> int:
+    from contextlib import closing
+
+    from backend.db.identity import IdentityError, check_profile_database, read_identity
+    from backend.delivery_lock import CleanupAlreadyRunning
+
+    if list(args) not in ([], ["--dry-run"]):
+        print(
+            "managed migrate selects its paths from the profile; use [--dry-run]",
+            file=sys.stderr,
+        )
+        return 2
+    database = profile.database_path
+    if not database.is_file():
+        print("managed migrate requires an existing identified database", file=sys.stderr)
+        return 1
+    try:
+        with service_lock(database), cleanup_lock(database):
+            with closing(connect_readonly(database)) as connection:
+                check_profile_database(profile, read_identity(connection))
+            return _run_migrate([
+                "--db", str(database), "--backup-dir", str(profile.backup_directory), *args,
+            ])
+    except (IdentityError, ServiceAlreadyRunning, CleanupAlreadyRunning, OSError, sqlite3.Error):
+        print("managed migrate needs a matching database with services stopped", file=sys.stderr)
+        return 1
+
+
 def _run_migrate(args: Sequence[str]) -> int:
     parsed = _parse_cli_options(
         args,
@@ -2330,14 +2362,16 @@ def _run_demo_pipeline(args: Sequence[str], *, config: Config) -> int:
 
 def _run_deployment_init(args: Sequence[str]) -> int:
     parsed = _parse_cli_options(
-        args, values=frozenset({"--root", "--id"})
+        args, values=frozenset({"--root", "--id", "--environment"})
     )
-    if parsed is None or set(parsed[0]) != {"--root", "--id"}:
+    if parsed is None or not {"--root", "--id"} <= parsed[0].keys():
         print(_DEPLOYMENT_INIT_USAGE, file=sys.stderr)
         return 2
     values, _flags = parsed
     try:
-        created = init_deployment(values["--root"], values["--id"])
+        created = init_deployment(
+            values["--root"], values["--id"], environment=values.get("--environment", "production")
+        )
     except DeploymentError as error:
         print(f"deployment-init failed: {error}", file=sys.stderr)
         return 2
@@ -2503,6 +2537,34 @@ def _run_test_setup(args: Sequence[str]) -> int:
     return 0
 
 
+def _run_android_config(args: Sequence[str], profile_path: str | None) -> int:
+    options = _parse_cli_options(
+        args, values=frozenset({"--to"}), flags=frozenset({"--compile-only"})
+    )
+    if profile_path is None or options is None or "--to" not in options[0]:
+        print(
+            "usage: python -m backend --profile <profile> android-config"
+            " --to <file> [--compile-only]",
+            file=sys.stderr,
+        )
+        return 2
+    from backend.android_config import export_android_config
+    from backend.db.identity import IdentityError
+
+    try:
+        export_android_config(
+            profile_path, Path(options[0]["--to"]), compile_only="--compile-only" in options[1]
+        )
+    except (LifecycleError, IdentityError, DeploymentError, ConfigError, ValueError) as error:
+        print(f"Android config refused: {error}", file=sys.stderr)
+        return 2
+    except (OSError, sqlite3.Error):
+        print("Android config could not be read or exported to a new file", file=sys.stderr)
+        return 2
+    print("Exported public Android settings")
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -2525,6 +2587,8 @@ def main(
             return 2
         profile_path = args[1]
         args = args[2:]
+        if args[0] == "android-config":
+            return _run_android_config(args[1:], profile_path)
         if args and args[0] == "doctor":
             if len(args) != 1:
                 print(_DOCTOR_USAGE, file=sys.stderr)
@@ -2569,23 +2633,7 @@ def main(
             return 2
         return _run_db_reset(args[1:], profile=profile)
     if args and args[0] == "android-config":
-        if profile is None or len(args) != 3 or args[1] != "--to":
-            print("usage: python -m backend --profile <profile> android-config --to <file>",
-                  file=sys.stderr)
-            return 2
-        from backend.android_config import export_android_config
-        from backend.db.identity import IdentityError
-
-        try:
-            export_android_config(profile, Path(args[2]))
-        except (LifecycleError, IdentityError, ValueError) as error:
-            print(f"Android config refused: {error}", file=sys.stderr)
-            return 2
-        except (OSError, sqlite3.Error):
-            print("Android config could not be exported to a new file", file=sys.stderr)
-            return 2
-        print("Exported public Android settings")
-        return 0
+        return _run_android_config(args[1:], None)
     if args and args[0] == "discord-smoke":
         return _run_discord_smoke(
             args[1:],
@@ -2685,6 +2733,8 @@ def main(
     if args and args[0] == "restore":
         return _run_restore(args[1:])
     if args and args[0] == "migrate":
+        if profile is not None:
+            return _run_managed_migrate(args[1:], profile)
         return _run_migrate(args[1:])
     if args and args[0] == "openapi":
         return _run_openapi(args[1:])

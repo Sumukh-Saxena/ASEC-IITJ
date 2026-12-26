@@ -163,6 +163,71 @@ def test_android_config_exports_only_public_settings(tmp_path: Path) -> None:
     assert output.read_text(encoding="utf-8") == exported
 
 
+def test_release_export_does_not_require_backend_credentials(tmp_path: Path) -> None:
+    profile = _production_profile(tmp_path)
+    (tmp_path / "firebase/service-account.json").unlink()
+    (tmp_path / "secrets.env").unlink()
+    output = tmp_path / "android.json"
+    assert main(["--profile", str(profile), "android-config", "--to", str(output)]) == 0
+    settings = json.loads(output.read_text(encoding="utf-8"))
+    assert settings["environment"] == "production"
+    assert settings["applicationId"] == "com.asec.app"
+    assert settings["notifications"] == "fcm"
+    assert settings["profileSha256"] == hashlib.sha256(profile.read_bytes()).hexdigest()
+    assert main(["--profile", str(profile), "doctor"]) != 0
+
+
+def test_staging_compile_only_is_isolated_without_providers(tmp_path: Path) -> None:
+    profile = write_profile(tmp_path, environment="staging", public_url=None, firebase=False)
+    output = tmp_path / "compile.json"
+    args = ["--profile", str(profile), "android-config", "--to", str(output)]
+    assert main(args) != 0
+    assert not output.exists()
+    assert main([*args, "--compile-only"]) == 0
+    settings = json.loads(output.read_text(encoding="utf-8"))
+    assert settings["environment"] == "staging"
+    assert settings["applicationId"] == "com.asec.app.staging"
+    assert settings["compileOnly"] is True
+    assert settings["apiBaseUrl"] == "https://asec-staging-compile.invalid"
+    assert settings["notifications"] == "off"
+    assert "googleServicesPath" not in settings
+    assert "identities" not in settings
+
+
+def test_staging_rejects_a_project_used_by_local_production(tmp_path: Path) -> None:
+    deployments = tmp_path / "deployments"
+    _production_profile(deployments / "festival")
+    profile = write_profile(deployments / "stage", environment="staging")
+    with pytest.raises(DeploymentError, match="separate Firebase projects"):
+        load_deployment_profile(profile, environ={})
+    output = tmp_path / "android.json"
+    assert main(["--profile", str(profile), "android-config", "--to", str(output)]) != 0
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"public_url": "http://festival.example.edu"},
+        {"public_url": "https://fixture.invalid"},
+        {"dev_login": True},
+        {"notifications": "simulated"},
+        {"client_config_package": "com.asec.app.staging"},
+        {"client_config_file_project_id": "unrelated-project"},
+        {"client_config_web_client_id": "other.apps.googleusercontent.com"},
+    ],
+)
+def test_production_android_export_refuses_mismatches(
+    tmp_path: Path, options: dict[str, Any]
+) -> None:
+    profile = _production_profile(tmp_path, **options)
+    output = tmp_path / "android.json"
+    args = ["--profile", str(profile), "android-config", "--to", str(output)]
+    assert main(args) != 0
+    assert main([*args, "--compile-only"]) != 0
+    assert not output.exists()
+
+
 def test_android_sandbox_export_requires_verified_testing_database(tmp_path: Path) -> None:
     root = tmp_path / "sandbox"
     profile = _testing_profile(root)
@@ -177,6 +242,9 @@ def test_android_sandbox_export_requires_verified_testing_database(tmp_path: Pat
     settings = json.loads(exported)
     assert settings["apiBaseUrl"] == "http://localhost:8765"
     assert settings["testing"] is True
+    assert settings["environment"] == "testing"
+    assert settings["applicationId"] == "com.asec.app.debug"
+    assert settings["notifications"] == "simulated"
     assert len(settings["identities"]) == 34
     assert set(settings["identities"][0]) == {"rollNumber", "name", "role", "verticals"}
     assert "SECRET" not in exported
@@ -771,6 +839,29 @@ def test_deployment_init_scaffolds_external_root_without_overwriting(
     with pytest.raises(DeploymentError):
         init_deployment(repo / "tmp-deployment-inside", "edition-2027")
     assert not (repo / "tmp-deployment-inside").exists()
+
+
+def test_staging_scaffold_uses_edition_private_provider_paths(tmp_path: Path) -> None:
+    assert main([
+        "deployment-init", "--root", str(tmp_path), "--id", "staging-edition",
+        "--environment", "staging",
+    ]) == 0
+    root = tmp_path / "deployments/staging-edition"
+    profile = (root / "deployment.toml").read_text(encoding="utf-8")
+    assert 'environment = "staging"' in profile
+    assert 'client_config = "firebase/google-services.json"' in profile
+    assert (root / "firebase").is_dir()
+
+
+def test_managed_migration_refuses_unselected_or_unidentified_database(tmp_path: Path) -> None:
+    profile = _production_profile(tmp_path)
+    other = tmp_path / "other.db"
+    with connect(other) as database:
+        database.execute("CREATE TABLE example (id INTEGER)")
+    args = ["--profile", str(profile), "migrate"]
+    assert main([*args, "--db", str(other), "--backup-dir", str(tmp_path)]) != 0
+    assert main(args) != 0
+    assert not (tmp_path / "data/test.db").exists()
 
 
 def test_cli_profile_usage_errors_and_doctor_command(

@@ -2,49 +2,65 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
-def releaseTaskRequested = gradle.startParameter.taskNames.any { taskName ->
-    def simpleName = taskName.tokenize(":").last().toLowerCase(Locale.ROOT)
-    simpleName.contains("release") || simpleName in ["assemble", "bundle", "build"]
+def managedVariants = [
+    syntheticdebug: [flavor: "synthetic", environment: "testing", type: "debug"],
+    stagingrelease: [flavor: "staging", environment: "staging", type: "release"],
+    productionrelease: [flavor: "production", environment: "production", type: "release"],
+]
+def requested = gradle.startParameter.taskNames.collect {
+    it.tokenize(":").last().toLowerCase(Locale.ROOT)
 }
-
+def artifactTasks = requested.findAll {
+    it == "build" || it.startsWith("assemble") || it.startsWith("bundle") ||
+        it.startsWith("install") || it.startsWith("package")
+}
+def environments = artifactTasks.collect { task ->
+    def variant = task.replaceFirst("^(assemble|bundle|install|package)", "")
+    if (!managedVariants.containsKey(variant)) {
+        throw new GradleException(
+            "Select assembleSyntheticDebug, assembleStagingRelease, or assembleProductionRelease."
+        )
+    }
+    managedVariants[variant]
+}.unique()
+if (environments.size() > 1) {
+    throw new GradleException("Build one ASEC Android environment per Gradle invocation.")
+}
+def selection = environments ? environments.first() : null
+def compileOnly = providers.gradleProperty("asecCompileOnly").orNull == "true"
+if (compileOnly && selection?.environment != "staging") {
+    throw new GradleException("Compile-only configuration is restricted to staging.")
+}
 def androidProfilePath = System.getenv("ASEC_ANDROID_CONFIG")
-if (androidProfilePath || releaseTaskRequested) {
-    providers.exec {
-        workingDir rootProject.file("..")
-        commandLine(["node", "scripts/ensure-local-config.js"] +
-            (releaseTaskRequested ? ["--release"] : []))
-    }.result.get().assertNormalExitValue()
-}
-
-if (androidProfilePath) {
-    def androidProfile = new groovy.json.JsonSlurper().parse(new File(androidProfilePath))
-    if (!androidProfile.testing) {
-        def publicFirebaseConfig = new File(androidProfile.googleServicesPath as String)
-        apply plugin: "com.google.gms.google-services"
-        tasks.withType(com.google.gms.googleservices.GoogleServicesTask).configureEach {
-            googleServicesJsonFiles.set([publicFirebaseConfig])
-        }
+def androidProfile = null
+if (selection) {
+    if (!androidProfilePath) {
+        throw new GradleException("ASEC_ANDROID_CONFIG must identify a fresh Android export.")
+    }
+    try {
+        androidProfile = new groovy.json.JsonSlurper().parse(new File(androidProfilePath))
+    } catch (Exception ignored) {
+        throw new GradleException("Android settings could not be read as JSON.")
+    }
+    if (androidProfile.environment != selection.environment || androidProfile.compileOnly != compileOnly) {
+        throw new GradleException("Android configuration does not match the selected build.")
     }
 }
 
 def releaseSigningValues = null
-if (releaseTaskRequested) {
+def signingSha1 = null
+if (selection?.type == "release") {
+    def production = selection.environment == "production"
     def repoRoot = rootProject.file("../..").canonicalFile.toPath()
-    def userPropertiesFile = new File(gradle.gradleUserHomeDir, "gradle.properties")
-    def userProperties = new Properties()
-    if (userPropertiesFile.isFile()) {
-        def userPropertiesPath = userPropertiesFile.canonicalFile.toPath()
-        if (userPropertiesPath.startsWith(repoRoot)) {
-            throw new GradleException(
-                "Release signing properties must be stored outside the repository."
-            )
+    def propertiesFile = production ?
+        new File(gradle.gradleUserHomeDir, "gradle.properties") :
+        new File(new File(androidProfile.profilePath as String).parentFile, "signing.properties")
+    def signingProperties = new Properties()
+    if (propertiesFile.isFile()) {
+        if (propertiesFile.canonicalFile.toPath().startsWith(repoRoot)) {
+            throw new GradleException("Release signing properties must be stored outside the repository.")
         }
-        userPropertiesFile.withInputStream { userProperties.load(it) }
-    }
-
-    def externalValue = { String propertyName, String environmentName ->
-        def environmentValue = System.getenv(environmentName)?.trim()
-        environmentValue ?: userProperties.getProperty(propertyName)?.trim()
+        propertiesFile.withInputStream { signingProperties.load(it) }
     }
     def signingNames = [
         storeFile: ["asecReleaseStoreFile", "ASEC_RELEASE_STORE_FILE"],
@@ -53,29 +69,61 @@ if (releaseTaskRequested) {
         keyPassword: ["asecReleaseKeyPassword", "ASEC_RELEASE_KEY_PASSWORD"],
     ]
     def configuredValues = signingNames.collectEntries { name, keys ->
-        [(name): externalValue(keys[0], keys[1])]
+        def value = production ?
+            (System.getenv(keys[1])?.trim() ?: signingProperties.getProperty(keys[0])?.trim()) :
+            signingProperties.getProperty(name)?.trim()
+        [(name): value]
     }
-    def missingNames = signingNames.findAll { name, keys -> !configuredValues[name] }
-        .collect { name, keys -> keys[1] }
-    if (missingNames) {
-        throw new GradleException(
-            "Release signing is not configured. Set the required values in the " +
-                "Gradle user properties file outside the repository or environment: " +
-                missingNames.join(", ")
-        )
+    if (configuredValues.values().any { !it }) {
+        throw new GradleException("Release signing is not configured for the selected environment.")
     }
 
     def releaseStoreFile = new File(configuredValues.storeFile)
-    if (!releaseStoreFile.isAbsolute() || !releaseStoreFile.isFile() || !releaseStoreFile.canRead()) {
-        throw new GradleException(
-            "ASEC_RELEASE_STORE_FILE must name an absolute, readable keystore outside the repository."
+    if (!releaseStoreFile.isAbsolute() || !releaseStoreFile.isFile() || !releaseStoreFile.canRead() ||
+        releaseStoreFile.canonicalFile.toPath().startsWith(repoRoot)) {
+        throw new GradleException("Release signing requires a readable keystore outside the repository.")
+    }
+    def fingerprints
+    try {
+        def keyStore = java.security.KeyStore.getInstance(
+            releaseStoreFile, configuredValues.storePassword.toCharArray()
         )
+        if (!(keyStore.getKey(configuredValues.keyAlias, configuredValues.keyPassword.toCharArray())
+                instanceof java.security.PrivateKey)) {
+            throw new java.security.KeyStoreException()
+        }
+        fingerprints = ["SHA-1", "SHA-256"].collect { algorithm ->
+            java.security.MessageDigest.getInstance(algorithm)
+                .digest(keyStore.getCertificate(configuredValues.keyAlias).encoded).encodeHex().toString()
+        }
+    } catch (Exception ignored) {
+        throw new GradleException("Release signing credentials could not be validated.")
     }
-    if (releaseStoreFile.canonicalFile.toPath().startsWith(repoRoot)) {
-        throw new GradleException("The release keystore must be stored outside the repository.")
+    def productionSha256 = "0074350d5c8a003d71a22df7dd9df52cdd916fe514cc3ce79c92d34b703cd03f"
+    if ((fingerprints[1] == productionSha256) != production) {
+        throw new GradleException("The release keystore does not match the selected signing identity.")
     }
+    signingSha1 = fingerprints[0]
     configuredValues.storeFile = releaseStoreFile.canonicalPath
     releaseSigningValues = configuredValues
+}
+
+if (selection) {
+    def command = ["node", "scripts/ensure-local-config.js", "--environment=" + selection.environment]
+    if (signingSha1) command.add("--signer-sha1=" + signingSha1)
+    if (compileOnly) command.add("--compile-only")
+    providers.exec {
+        workingDir rootProject.file("..")
+        commandLine(command)
+    }.result.get().assertNormalExitValue()
+
+    if (selection.type == "release" && !compileOnly) {
+        def publicFirebaseConfig = new File(androidProfile.googleServicesPath as String)
+        apply plugin: "com.google.gms.google-services"
+        tasks.withType(com.google.gms.googleservices.GoogleServicesTask).configureEach {
+            googleServicesJsonFiles.set([publicFirebaseConfig])
+        }
+    }
 }
 
 def androidVersionFile = rootProject.file("release-version.properties")
@@ -102,6 +150,7 @@ if (androidVersionCode == null || androidVersionCode < 1 || !androidVersionName)
  * By default you don't need to apply any configuration, just uncomment the lines you need.
  */
 react {
+    debuggableVariants = ["syntheticDebug"]
     /* Folders */
     //   The root of your project, i.e. where "package.json" lives. Default is '../..'
     // root = file("../../")
@@ -116,7 +165,6 @@ react {
     //   The list of variants to that are debuggable. For those we're going to
     //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
     //   If you add flavors like lite, prod, etc. you'll have to list your debuggableVariants.
-    // debuggableVariants = ["liteDebug", "liteDebugOptimized", "prodDebug", "prodDebugOptimized"]
 
     /* Bundling */
     //   A list containing the node command and its flags. Default is just 'node'.
@@ -180,6 +228,23 @@ android {
         versionCode androidVersionCode
         versionName androidVersionName
     }
+    flavorDimensions += "environment"
+    productFlavors {
+        synthetic {
+            dimension "environment"
+            applicationIdSuffix ".debug"
+            resValue "string", "app_name", "ASEC Synthetic"
+        }
+        staging {
+            dimension "environment"
+            applicationIdSuffix ".staging"
+            resValue "string", "app_name", "ASEC Staging"
+        }
+        production {
+            dimension "environment"
+            resValue "string", "app_name", "ASEC"
+        }
+    }
     signingConfigs {
         debug {
             storeFile file('debug.keystore')
@@ -205,6 +270,13 @@ android {
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        variant.enable = selection != null && variant.buildType == selection.type &&
+            variant.productFlavors.any { it.second == selection.flavor }
     }
 }
 
