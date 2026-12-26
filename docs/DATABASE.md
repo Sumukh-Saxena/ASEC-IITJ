@@ -1,5 +1,25 @@
 # Database, roster and recovery
 
+## Windows commands for a selected environment
+
+Run from the checkout. Stage the consenting testers' CSV files under the staging edition's private `roster` directory. Initialize a deployed database only after the profile validates and the edition's data source has been selected.
+
+```powershell
+$asec = '.\deploy\windows\Invoke-Asec.ps1'
+$staging = 'D:\ASEC-Local\deployments\asec-staging'
+& $asec -Environment staging -Action Initialize
+& $asec -Environment staging -Action DatabaseStatus
+& $asec -Environment staging -Action RosterImport -Roster "$staging\roster\roster.csv" -Verticals "$staging\roster\verticals.csv"
+& $asec -Environment staging -Action RosterCheck -Roster "$staging\roster\roster.csv"
+& $asec -Environment staging -Action Backup
+& $asec -Environment staging -Action Stop
+& $asec -Environment staging -Action Migrate -DryRun
+& $asec -Environment staging -Action Migrate
+& $asec -Environment staging -Action Recover -BackupFile "$staging\backups\<backup>.sqlite3" -RestoreTo 'data\recovered.sqlite3'
+```
+
+Managed migration checks the database identity, excludes API, worker, delivery and cleanup using the database locks, and verifies a backup before applying forward migrations. Recovery writes to a new file. Inspect the restored copy and review paused delivery before selecting it in the profile. Production initialization, migration, recovery and roster writes require `-AllowProduction`. Reset requires the testing environment and the exact synthetic edition ID.
+
 Each festival edition owns an independent SQLite database. The backend applies forward-only, checksummed migrations. Keep the deployment profile, backups and real roster data outside Git.
 
 ## Select and inspect the database

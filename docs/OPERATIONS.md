@@ -1,5 +1,26 @@
 # Operations
 
+## Windows edition commands
+
+Run from the checkout. The Windows wrapper always requires an environment. It selects the matching external profile and records its own API and delivery processes in that deployment directory. Existing Windows scheduled tasks and Linux services are managed through their corresponding service managers.
+
+```powershell
+$asec = '.\deploy\windows\Invoke-Asec.ps1'
+& $asec -Environment testing -Action Health
+& $asec -Environment testing -Action Start
+& $asec -Environment testing -Action Stop
+& $asec -Environment staging -Action Validate
+& $asec -Environment staging -Action Start
+& $asec -Environment staging -Action Stop
+& $asec -Environment production -Action Health
+& $asec -Environment production -Action Start -AllowProduction
+& $asec -Environment production -Action Stop
+```
+
+Use `-Edition` for a different named staging or production deployment. To switch active production editions, validate the destination first, then invoke `-Environment production -Action Switch -FromEdition <old-id> -Edition <new-id> -AllowProduction`. If the destination fails to start, use its log files to diagnose it and start the previous edition explicitly when appropriate.
+
+Each profile's `logging.directory` contains `asec.log` and per-run API and delivery output. A failing `Health` or `Validate` means the profile or database did not pass `doctor`. For a running service, use its `/readyz` endpoint and the externally routed HTTPS address for live reachability.
+
 Use the same managed profile for API and delivery. The API binds to the configured loopback interface behind an HTTPS reverse proxy. Confirm trusted proxy ranges, TLS and HSTS against the actual request path. Keep logs and profiles readable only by authorized operators.
 
 ## Foreground PowerShell services

@@ -30,7 +30,15 @@ Production and deployed staging use HTTPS. The approved local exception is limit
 
 ## Quick start
 
-On Windows with Python 3.12, Node and the Android SDK, install dependencies and initialize the synthetic environment once. Use a new profile for each festival edition.
+Use `D:\ASEC` for the checkout and `D:\ASEC-Local` for authoritative profiles, credentials, databases, backups, logs and APKs.
+
+| Environment | Application | Purpose |
+|---|---|---|
+| Testing | `com.asec.app.debug` | Local synthetic roles, Metro, ADB reverse and simulated notifications |
+| Staging | `com.asec.app.staging` | Independent HTTPS backend, campus volunteers, Google sign-in and staging FCM |
+| Production | `com.asec.app` | Festival data, production HTTPS and existing production signing identity |
+
+On Windows with Python 3.12, Node and the Android SDK, install dependencies once.
 
 ```powershell
 Set-Location D:\ASEC
@@ -38,17 +46,12 @@ python -m venv .venv
 $python = 'D:\ASEC\.venv\Scripts\python.exe'
 & $python -m pip install -e '.[dev,api,push]' -c constraints-api.txt -c constraints-push.txt
 npm --prefix app ci
-
-$testRoot = 'D:\ASEC-Local\testing'
-$profile = Join-Path $testRoot 'deployment.toml'
-if (!(Test-Path -LiteralPath $profile)) {
-    & $python -m backend test-setup --root $testRoot
-}
-& $python -m backend --profile $profile doctor
-& $python -m backend --profile $profile db-status
+if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Initialize
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Health
 ```
 
-Follow [Testing](docs/TESTING.md) for the four-terminal workflow, role switching and the complete regression commands.
+Use [Testing](docs/TESTING.md) for phone rehearsal and [Release](docs/RELEASE.md) for build commands.
 
 ## Documentation
 

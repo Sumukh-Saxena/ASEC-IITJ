@@ -23,69 +23,19 @@ Run `& $python -m backend openapi` after API contract changes, then repeat the c
 
 ## Single-phone synthetic sandbox
 
-Use four PowerShell terminals and an authorized USB debugging connection. If the existing synthetic database has pending migrations, stop all writers and use the [upgrade procedure](DATABASE.md) against the verified testing database before starting the API.
-
-### Terminal 1 — API
+Use an authorized USB debugging connection. Start the local backend and simulated delivery, then run Metro in a separate terminal. Android's synthetic package is independent of existing staging and production installations.
 
 ```powershell
-Set-Location D:\ASEC
-$python = 'D:\ASEC\.venv\Scripts\python.exe'
-$testRoot = 'D:\ASEC-Local\testing'
-$profile = Join-Path $testRoot 'deployment.toml'
-
-if (!(Test-Path -LiteralPath $profile)) {
-    & $python -m backend test-setup --root $testRoot
-}
-
-& $python -m backend --profile $profile doctor
-& $python -m backend --profile $profile db-status
-& $python -m backend --profile $profile serve-api
+$asec = '.\deploy\windows\Invoke-Asec.ps1'
+& $asec -Environment testing -Action Health
+& $asec -Environment testing -Action Start -AdbReverse
+& $asec -Environment testing -Action Build -ShortPath -Offline -Abi arm64-v8a
+& $asec -Environment testing -Action Install
+# Keep the following command running in its own terminal.
+& $asec -Environment testing -Action Metro
 ```
 
-### Terminal 2 — simulated delivery
-
-```powershell
-Set-Location D:\ASEC
-$python = 'D:\ASEC\.venv\Scripts\python.exe'
-$profile = 'D:\ASEC-Local\testing\deployment.toml'
-& $python -m backend --profile $profile deliver
-```
-
-### Terminal 3 — Android settings, ADB and Metro
-
-```powershell
-Set-Location D:\ASEC
-$python = 'D:\ASEC\.venv\Scripts\python.exe'
-$testRoot = 'D:\ASEC-Local\testing'
-$profile = Join-Path $testRoot 'deployment.toml'
-$env:ASEC_ANDROID_CONFIG = Join-Path $testRoot 'android-debug.json'
-
-& $python -m backend --profile $profile android-config --to $env:ASEC_ANDROID_CONFIG
-npm --prefix app ci
-adb devices
-adb reverse tcp:8765 tcp:8765
-adb reverse tcp:8081 tcp:8081
-npm --prefix app start -- --host 127.0.0.1
-```
-
-If Android config export refuses an existing output file, use a new path under the same testing root and set `ASEC_ANDROID_CONFIG` to that path in both Android terminals.
-
-### Terminal 4 — debug APK
-
-```powershell
-Set-Location D:\ASEC
-$env:ASEC_ANDROID_CONFIG = 'D:\ASEC-Local\testing\android-debug.json'
-Push-Location app\android
-try {
-    .\gradlew.bat assembleDebug
-    if ($LASTEXITCODE -ne 0) { throw 'Debug build failed.' }
-} finally {
-    Pop-Location
-}
-adb install -r app\android\app\build\outputs\apk\debug\app-debug.apk
-```
-
-Open **Debug · Synthetic identities**, select the person by role and name, and enter the locally configured development login secret in **Development secret**. Its protected setting is `ASEC_DEV_LOGIN_SECRET` in `D:\ASEC-Local\testing\secrets.env`. Use the value privately on the phone. Sign out and choose the next identity to switch roles. Every identity uses the same profile, sandbox database and simulated delivery process.
+The build command exports fresh public settings from the verified synthetic database. Use ADB's device serial with -Serial if more than one phone is connected. Select an appropriate ABI or omit -Abi for a multi-ABI APK.
 
 ## Acceptance rehearsal
 
@@ -128,23 +78,27 @@ Repeat with the FC assigning the FCO, who delegates through a Head and AH, to ex
 
 ## Stop and reset the sandbox
 
-Stop Metro, delivery and API with **Ctrl+C** in their terminals. Stop other database users and scheduled runs. To remove the USB forwarding rules, run:
+Stop Metro with Ctrl+C. Stop the wrapper's local processes and remove USB forwarding before a reset.
 
 ```powershell
-adb reverse --remove tcp:8765
-adb reverse --remove tcp:8081
-```
-
-Reset is destructive and is reserved for a verified synthetic database. After checking the edition ID and confirming the database is disposable, run the following. An older schema requires migration before reset.
-
-```powershell
-Set-Location D:\ASEC
-$python = 'D:\ASEC\.venv\Scripts\python.exe'
-$profile = 'D:\ASEC-Local\testing\deployment.toml'
-& $python -m backend --profile $profile db-status
+$asec = '.\deploy\windows\Invoke-Asec.ps1'
+& $asec -Environment testing -Action Stop -AdbReverse
+& $asec -Environment testing -Action DatabaseStatus
 $edition = Read-Host 'Enter the verified synthetic edition ID'
-& $python -m backend --profile $profile db-reset --confirm $edition
-& $python -m backend --profile $profile db-status
+& $asec -Environment testing -Action Reset -ConfirmEdition $edition
 ```
 
-Reset recreates the current synthetic roster automatically. Re-export Android settings when the identity list or configuration changes. The backend validates synthetic provenance, the testing profile and loopback-only authentication. Production release builds exclude the selector and the debug HTTP exception.
+Reset recreates the synthetic roster. Rebuild or refresh Metro's Android export after identity changes. Older schemas require the guarded migration procedure before reset.
+
+## Campus staging
+
+Use the staging release APK made without -CompileOnly, a shared HTTPS backend and a roster of consenting participants. Install the same checksum-verified APK on each phone. Disconnect USB and test on campus Wi-Fi and cellular data. The phones need neither Metro nor ADB reverse.
+
+1. Verify Google sign-in on a recognized and an unrecognized institute account. Verify app restart and session restore on each device.
+2. Use independent users to assign, accept, start and complete the same task. Include FC → Head → AH → volunteer delegation and verify history and status as each legitimate role.
+3. Open a cross-vertical approval on two devices and submit competing decisions. Confirm the backend records one outcome and both phones converge after refresh. Exercise explicit escalation, then verify the FCO's authority and the recorded audit trail.
+4. Receive notification deliveries while foregrounded, backgrounded and locked. Verify notification permission, delayed delivery, tap navigation, device restart, and the recipient's in-app inbox. Record handset model and Android version.
+5. Repeat with airplane mode, a Wi-Fi-to-cellular handover and a slow request. Interrupt a task write, reconnect, refresh the task state, then use the screen's retry when offered. Verify one server-side result and inspect the history. Confirm how the screen handles a competing update based on stale information.
+6. Restart the staging API and delivery services during the rehearsal. Confirm saved state, pending delivery and subsequent requests. Verify the native dialer opens without placing a call.
+
+The HTTP client times out and surfaces network errors. Read paths that opt into retry may repeat transient failures. Writes depend on the screen's retry flow and server idempotency. The app has no durable offline mutation queue or automatic offline synchronization. Screen refresh observes current backend state after reconnection. FCM delivery timing while backgrounded or locked depends on the device and network and requires physical verification.

@@ -106,6 +106,8 @@ For staging, use a separate Firebase project and enable **Authentication → Sig
 
 The Android export checks the public settings independently of backend credentials. It binds the output to the source profile and Firebase file hashes. Gradle checks the selected package, environment and signing certificate before bundling. The staging `--compile-only` export uses a reserved `.invalid` URL and contains no Firebase settings. Backend `doctor`, live provider verification and physical acceptance are separate readiness checks.
 
+The loader also refuses a Firebase project shared by staging and production profiles under the same managed deployment root. Keep the projects separate when deploying to different hosts. [Firebase Google Sign-In configuration](https://firebase.google.com/docs/auth/android/google-signin), [FCM HTTP v1 credentials](https://firebase.google.com/docs/cloud-messaging/send/v1-api).
+
 After configuring the profile:
 
 ```powershell
