@@ -203,7 +203,7 @@ def test_staging_database_cannot_be_opened_by_production(tmp_path: Path) -> None
     finally:
         connection.close()
 
-    production = _production_profile(root, festival_id="same-edition")
+    production = _production_profile(tmp_path / "production", festival_id="same-edition")
     with pytest.raises(LifecycleError, match="DATABASE_ENVIRONMENT_MISMATCH"):
         verify_profile_database(production.config, staging.database_path)
 

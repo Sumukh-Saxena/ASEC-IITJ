@@ -54,7 +54,11 @@ def test_fcm_wrapper_loads_root_only_json_without_echoing_it() -> None:
 
 def test_environment_example_contains_keys_only() -> None:
     example = _read("deploy/asec.env.example")
-    lines = [line.strip() for line in example.splitlines() if line.strip()]
+    lines = [
+        line.strip()
+        for line in example.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
     assert lines
     assert all(re.fullmatch(r"[A-Z][A-Z0-9_]*=", line) for line in lines)
     required = {

@@ -32,7 +32,7 @@ Production Android compilation uses public HTTPS, Firebase and OAuth settings pl
 
 The production build compares the signer to the existing production certificate and to the Android OAuth registration in google-services.json. It reads the four asecReleaseStoreFile, asecReleaseStorePassword, asecReleaseKeyAlias and asecReleaseKeyPassword properties from Gradle's user properties file or their existing ASEC_RELEASE_* environment overrides. Keep the keystore outside the repository.
 
-Staging reads signing.properties beside its deployment.toml. Its keys are storeFile, storePassword, keyAlias and keyPassword. The persistent local keystore is D:\ASEC-Local\deployments\asec-staging\asec-staging.p12. Keep the staging properties and keystore together in protected storage. The staging build rejects the production certificate.
+Staging reads signing.properties beside its deployment.toml. Its keys are storeFile, storePassword, keyAlias and keyPassword. The persistent local keystore is D:\ASEC-Local\deployments\asec-staging\asec-staging.p12. A verified local backup of both files is under D:\ASEC-Local\private-backups\asec-staging-signing. The staging build rejects the production certificate.
 
 Keep encrypted signing backups under owner control. **If the signing key is lost, users must uninstall and reinstall to move to an APK signed by a replacement key.** If an owner starts a new deployment without a key, keytool -genkeypair prompts for passwords because none are passed on the command line. Preserve both existing ASEC keys.
 
@@ -59,6 +59,18 @@ Get-FileHash -Algorithm SHA256 -LiteralPath $apk
 ```
 
 For release builds check that debuggable and the debug network overlay are absent, cleartext is false, and assets/index.android.bundle is present. All variants must omit CALL_PHONE. Scan ZIP entry names and contents for known backend credentials, signing material and private JSON before distributing an artifact. On a phone verify the installed label, package coexistence, and native dialer behavior. Test Google sign-in and notifications against the corresponding working deployment.
+
+## Local build verification
+
+The December 27 build produced version 1.0, code 2 for all three packages. APK signatures, manifests, native architectures and scans for known local credentials passed. Both release APKs contain the JavaScript bundle. The synthetic APK targets arm64-v8a. Both release APKs include armeabi-v7a, arm64-v8a, x86 and x86_64.
+
+| APK in the selected profile's artifacts directory | SHA-256 |
+|---|---|
+| asec-testing.apk | `8983f9f186cd7e56973f4f57a0cc53f15d0dbf8507cd287a4373110a8e0dc64d` |
+| asec-staging-compile-only.apk | `4de1469665f08752caa129db6c72e143f556c2c76bc1b5e8634245b09a89ea69` |
+| asec-production.apk | `318d3f5e84f04b1a6503fdeb66c4a1b401a8d825f162b020b239b654718e8d7c` |
+
+Physical-device and live-provider acceptance are pending. Production backend validation requires its server-side Firebase credential and database selection. Campus staging requires its own HTTPS host and registered Firebase project.
 
 ## Distribution notes
 
