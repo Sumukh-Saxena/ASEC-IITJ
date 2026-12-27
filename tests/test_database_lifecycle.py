@@ -165,7 +165,7 @@ def test_init_database_writes_identity_and_refuses_overwrite(tmp_path: Path) -> 
     assert result.database == profile.database_path
     assert result.backup_path is None
     assert 51 in result.applied
-    assert result.applied[-1] == 53
+    assert result.applied[-1] == 54
     assert result.applied == tuple(range(1, result.applied[-1] + 1))
 
     connection = connect(profile.database_path)
@@ -189,23 +189,22 @@ def test_init_database_writes_identity_and_refuses_overwrite(tmp_path: Path) -> 
     assert _hash(profile.database_path) == before
 
 
-def test_staging_database_cannot_be_opened_by_production(tmp_path: Path) -> None:
-    root = tmp_path / "staging"
-    path = write_profile(root, environment="staging", festival_id="same-edition")
-    staging = load_deployment_profile(path, environ={})
-    init_database(staging)
-    connection = connect(staging.database_path)
+def test_archived_staging_database_cannot_be_opened_by_production(tmp_path: Path) -> None:
+    archived = tmp_path / "archived.db"
+    connection = connect(archived)
     try:
-        identity = read_identity(connection)
-        assert identity is not None
-        assert identity.environment == "staging"
-        assert identity.provenance == "real"
+        apply_migrations(connection)
+        connection.execute(
+            "INSERT INTO deployment_identity VALUES (1, ?, 'staging', 'real', ?, ?)",
+            ("same-edition", "legacy-instance", T0),
+        )
+        connection.commit()
     finally:
         connection.close()
 
     production = _production_profile(tmp_path / "production", festival_id="same-edition")
     with pytest.raises(LifecycleError, match="DATABASE_ENVIRONMENT_MISMATCH"):
-        verify_profile_database(production.config, staging.database_path)
+        verify_profile_database(production.config, archived)
 
 
 def test_adopt_legacy_takes_verified_backup_before_writing_identity(

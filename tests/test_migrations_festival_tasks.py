@@ -309,7 +309,8 @@ def test_0053_preserves_festival_assignment_history_and_notification(tmp_path: P
             (UPDATED_AT,),
         )
 
-        assert apply_migrations(connection) == [53]
+        canonical_migrations = _directory_through(tmp_path, 53)
+        assert apply_migrations(connection, directory=canonical_migrations) == [53]
         task = connection.execute(
             "SELECT id, creator_id, description, cancellation, created_at, updated_at,"
             " source_vertical_id, responsible_vertical_id FROM task WHERE task_type = 'FESTIVAL'"
@@ -337,6 +338,6 @@ def test_0053_preserves_festival_assignment_history_and_notification(tmp_path: P
             UPDATED_AT, UPDATED_AT,
         )
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert apply_migrations(connection) == []
+        assert apply_migrations(connection, directory=canonical_migrations) == []
     finally:
         connection.close()
