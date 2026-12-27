@@ -480,7 +480,7 @@ Changing only the staging signer does not affect production, but staging builds 
 | Discord failures (if enabled) | `[discord].enabled` and IDs, bot token/client secret in `secrets.env`, callback/interaction URLs, guild command registration, trusted proxy header forwarding. |
 | Backup/migration fails | Stop writers; preserve source and backup; check profile path/identity and pending migrations; recover to a fresh path. |
 | Acceptance data appears in festival | Stop all services; verify the festival profile path/database and restore last verified festival backup if contaminated; never merge acceptance DB. |
-| Unknown config error | Compare the exact key/section with section 8; managed commands reject unknown TOML keys, unknown/duplicate secret keys, ambient profile-owned keys and invalid values rather than ignoring them. |
+| Unknown config error | Compare the exact key/section with section 8. Managed commands reject unrecognized TOML settings, unrecognized or repeated entries in the secrets file, ambient profile-owned settings and invalid values. |
 
 ## Appendix: optional staging
 
