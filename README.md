@@ -56,6 +56,7 @@ Use [Testing](docs/TESTING.md) for phone rehearsal and [Release](docs/RELEASE.md
 ## Documentation
 
 - [Requirements baseline](docs/SRS.md) and [approved decisions](docs/DECISIONS.md)
+- [Owner guide](docs/OWNER_GUIDE.md) for configuration, acceptance, festival deployment and recovery
 - [Deployment](docs/DEPLOYMENT.md), [operations](docs/OPERATIONS.md), and [release](docs/RELEASE.md)
 - [Architecture](docs/ARCHITECTURE.md), [authorization](docs/AUTHORIZATION.md), [database](docs/DATABASE.md), and [testing](docs/TESTING.md)
 - [Known gaps](docs/KNOWN_GAPS.md), [dormant AI architecture](docs/AI.md), and [API contract](docs/api/README.md)

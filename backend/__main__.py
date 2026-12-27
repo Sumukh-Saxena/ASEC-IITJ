@@ -27,13 +27,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from backend import __version__
+from backend import __version__, volunteer_roster
 from backend.ai.factory import build_ai_adapters, log_ai_status
 from backend.alerts import (
     AlertMemo,
     LogAlertSender,
     run_delivery_failure_alert_pass,
 )
+from backend.authorization import record_denial
 from backend.backup import BackupError, backup_database, restore_database
 from backend.cleanup import CleanupError, CleanupNotDueError, run_festival_cleanup
 from backend.config import (
@@ -60,7 +61,7 @@ from backend.config import (
     load_sqlite_settings,
     load_worker_settings,
 )
-from backend.db.connection import connect, connect_readonly
+from backend.db.connection import DatabaseError, connect, connect_readonly, transaction
 from backend.db.migrations import MigrationError, apply_migrations, pending_migrations
 from backend.delivery_lock import (
     CleanupAlreadyRunning,
@@ -251,6 +252,12 @@ _ROSTER_REPLACE_LEADER_USAGE = (
     " --replace-roll-number <old roll> --role <Admin|FC|FCO|Head|AH>"
     " --name <name> --roll-number <new roll> [--phone <phone>]"
     " [--verticals <id;id>] [--reports-to <roll>] --reason <text> [--commit]"
+)
+
+_ROSTER_REMOVE_VOLUNTEER_USAGE = (
+    "usage: python -m backend roster-remove-volunteer --db <database path>"
+    " --roll-number <volunteer roll> --vertical-id <id>"
+    " --admin-roll-number <active Admin roll> --reason <text> [--commit]"
 )
 
 _VERTICAL_LOAD_USAGE = (
@@ -2170,6 +2177,106 @@ def _run_roster_leader(
     return 0
 
 
+def _run_roster_remove_volunteer(
+    args: Sequence[str], *, config: Config, now: str
+) -> int:
+    """Admin-only volunteer removal from one vertical, with explicit commit."""
+    cmd = "roster-remove-volunteer"
+    required = frozenset({
+        "--db", "--roll-number", "--vertical-id", "--admin-roll-number", "--reason",
+    })
+    parsed = _parse_cli_options(args, values=required, flags=frozenset({"--commit"}))
+    if parsed is None or required != parsed[0].keys():
+        print(_ROSTER_REMOVE_VOLUNTEER_USAGE, file=sys.stderr)
+        return 2
+    values, flags = parsed
+    commit = "--commit" in flags
+    try:
+        vertical_id = int(values["--vertical-id"])
+        if vertical_id < 1:
+            raise ValueError
+    except ValueError:
+        print(f"{cmd} failed: BAD_VERTICAL", file=sys.stderr)
+        return 2
+
+    class DryRunRollback(Exception):
+        pass
+
+    connection: sqlite3.Connection | None = None
+    actor_id: int | None = None
+    try:
+        database = require_outside_repository(values["--db"], what="database")
+        sqlite_settings = load_sqlite_settings(config)
+        print(f"database={database}")
+        if not database.is_file():
+            print(f"{cmd} failed: the database does not exist", file=sys.stderr)
+            return 2
+        connection = connect(database, busy_timeout_ms=sqlite_settings.busy_timeout_ms)
+        if pending_migrations(connection):
+            print(f"{cmd} failed: the database has pending migrations", file=sys.stderr)
+            return 2
+
+        try:
+            with transaction(connection):
+                admin = connection.execute(
+                    "SELECT id, role, active FROM person WHERE roll_number = ? COLLATE NOCASE",
+                    (values["--admin-roll-number"],),
+                ).fetchone()
+                actor_id = int(admin["id"]) if admin else None
+                if admin is None or admin["active"] != 1 or admin["role"] != "Admin":
+                    raise volunteer_roster.VolunteerRosterAuthorizationError("NOT_ADMIN")
+                target = connection.execute(
+                    "SELECT id FROM person WHERE roll_number = ? COLLATE NOCASE",
+                    (values["--roll-number"],),
+                ).fetchone()
+                if target is None:
+                    print(f"{cmd} failed: UNKNOWN_ROLL_NUMBER", file=sys.stderr)
+                    return 2
+                result = volunteer_roster.remove_volunteer_from_vertical(
+                    connection,
+                    actor_person_id=int(admin["id"]),
+                    person_id=int(target["id"]),
+                    vertical_id=vertical_id,
+                    now=now,
+                    allow_admin=True,
+                    reason=values["--reason"],
+                )
+                if not commit:
+                    raise DryRunRollback
+        except DryRunRollback:
+            pass
+        except volunteer_roster.VolunteerRosterAuthorizationError as error:
+            record_denial(
+                connection, actor_person_id=actor_id, operation="VOLUNTEER_REMOVE",
+                subject_type="PERSON", subject_id=None, reason=error.reason,
+            )
+            raise
+    except volunteer_roster.VolunteerRosterError as error:
+        print(f"{cmd} failed: {error.reason}", file=sys.stderr)
+        return 2
+    except (RosterError, MigrationError, ConfigError) as error:
+        print(f"{cmd} failed: {error}", file=sys.stderr)
+        return 2
+    except (DatabaseError, sqlite3.Error):
+        print(f"{cmd} failed: the database could not complete the operation", file=sys.stderr)
+        return 2
+    finally:
+        if connection is not None:
+            connection.close()
+
+    mode = "committed" if commit else "dry-run"
+    updated = "updated=1" if commit else "would_update=1"
+    print(
+        f"mode={mode} action=REMOVE_VOLUNTEER {updated}"
+        f" unassigned_tasks={len(result.unassigned_task_ids)}"
+        f" notified_creators={len(result.notified_creator_ids)}"
+        f" closed_leave_requests={len(result.closed_leave_request_ids)}"
+        f" deactivated={'true' if result.deactivated else 'false'}"
+        f" sessions_revoked={result.sessions_revoked}"
+    )
+    return 0
+
+
 def _parse_vertical_load_args(
     args: Sequence[str],
 ) -> tuple[str, str, bool, bool] | None:
@@ -2700,6 +2807,12 @@ def main(
             config=load_config() if config is None else config,
             now=(_utc_now if now is None else now)(),
         )
+    if args and args[0] == "roster-remove-volunteer":
+        return _run_roster_remove_volunteer(
+            args[1:],
+            config=load_config() if config is None else config,
+            now=(_utc_now if now is None else now)(),
+        )
     if args and args[0] == "vertical-load":
         return _run_vertical_load(
             args[1:], config=load_config() if config is None else config
@@ -2743,8 +2856,9 @@ def main(
         " 'deployment-init', 'test-setup', 'doctor', 'db-init', 'db-status',"
         " 'db-import', 'db-reset', 'serve-api', 'deliver', 'backup',"
         " 'restore', 'migrate', 'roster-check', 'roster-load',"
-        " 'roster-correct', 'vertical-load', 'export', 'openapi' or"
-        " 'discord-smoke'.",
+        " 'roster-correct', 'roster-correct-identity', 'roster-add-leader',"
+        " 'roster-replace-leader', 'roster-remove-volunteer',"
+        " 'vertical-load', 'export', 'openapi' or 'discord-smoke'.",
         file=sys.stderr,
     )
     return 2

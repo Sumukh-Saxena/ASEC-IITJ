@@ -3,7 +3,11 @@ api.example.org {
 	# NFR-SEC-06: the API terminates plain HTTP and does not emit HSTS itself,
 	# so the TLS-terminating proxy sets it for HTTPS responses.
 	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy 127.0.0.1:8000 {
+	# Forward to the managed production/staging API listener (profile
+	# [backend].port defaults to 8765). If an optional separate staging
+	# profile explicitly sets [backend].port = 8766, override the upstream
+	# to 127.0.0.1:8766 in that profile's proxy configuration.
+	reverse_proxy 127.0.0.1:8765 {
 		header_up X-Forwarded-For {http.request.remote.host}
 	}
 }

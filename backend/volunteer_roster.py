@@ -324,8 +324,23 @@ def remove_volunteer_from_vertical(
     vertical_id: int,
     now: str,
     allow_admin: bool = False,
+    reason: str | None = None,
 ) -> RemoveVolunteerResult:
-    """Remove a volunteer from one vertical without hard-deleting them."""
+    """Remove a volunteer from one vertical without hard-deleting them.
+
+    Admin removal is backend/CLI-only and must pass ``allow_admin=True``.
+    ``reason`` is optional for existing callers; the admin CLI supplies it so
+    task history and auto-closed leave requests carry the operator's reason.
+    """
+    clean_reason: str | None = None
+    if reason is not None:
+        clean_reason = reason.strip()
+        if clean_reason == "":
+            raise VolunteerRosterValidationError(
+                REASON_INVALID_INPUT, "A removal reason is required."
+            )
+    history_reason = clean_reason or "volunteer removed from vertical"
+    leave_reason = clean_reason or "Membership removed"
     with transaction(connection):
         actor = connection.execute(
             "SELECT id, role, active FROM person WHERE id = ?",
@@ -409,7 +424,7 @@ def remove_volunteer_from_vertical(
                     actor_person_id,
                     actor_role,
                     vertical_id,
-                    "volunteer removed from vertical",
+                    history_reason,
                     now,
                 ),
             )
@@ -431,6 +446,7 @@ def remove_volunteer_from_vertical(
             vertical_id=vertical_id,
             decided_by=actor_person_id,
             now=now,
+            reason=leave_reason,
         )
 
         connection.execute(

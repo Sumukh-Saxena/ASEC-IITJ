@@ -132,7 +132,9 @@ def test_windows_tasks_cover_all_processes_with_restart_and_safe_preview() -> No
 def test_caddy_example_uses_https_and_forwards_to_loopback_api() -> None:
     caddy = _read("deploy/Caddyfile.example")
     assert "https://" in caddy.lower()
-    assert "reverse_proxy 127.0.0.1:8000" in caddy
+    assert "reverse_proxy 127.0.0.1:8765" in caddy
+    assert "staging" in caddy.lower()
+    assert "127.0.0.1:8766" in caddy
     assert "header_up X-Forwarded-For" in caddy
     assert 'Strict-Transport-Security "max-age=31536000"' in caddy
 

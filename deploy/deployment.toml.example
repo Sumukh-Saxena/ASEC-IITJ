@@ -5,13 +5,14 @@ id = "example-2027"
 name = "Example Festival 2027"
 # Required. One of production, staging, or testing.
 environment = "production"
-# Optional. Time zone for operations. Defaults to Asia/Kolkata.
+# Required. IANA time zone name for alert and operation timestamps (for example Asia/Kolkata).
 timezone = "Asia/Kolkata"
 # Required. Accepted Google account domain.
 allowed_email_domain = "example.edu.in"
 
 [backend]
 # Optional. Local bind address and TCP port. Defaults are shown.
+# A separate optional staging profile may use 8766. Set its proxy upstream to the same port.
 host = "127.0.0.1"
 port = 8765
 # Required for staging and production. Public HTTPS API address.
