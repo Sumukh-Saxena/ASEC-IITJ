@@ -19,9 +19,9 @@ verticals*.csv
 *service_account*.json
 firebase-service-account.json
 firebase-adminsdk-*.json
-.opencode/
 __pycache__/
 .pytest_cache/
+.pytest-chunk-failures
 .ruff_cache/
 .mypy_cache/
 *.egg-info/
@@ -34,10 +34,16 @@ __pycache__/
 *.sqlite3-journal
 *.sqlite3-wal
 *.sqlite3-shm
-.opencode/node_modules/
 .tmp_*.xml
 .tmp_pytest_*.txt
 session-*.md
+
+# Local tools and standalone AI development
+/.opencode/
+/model_service/
+/deploy/linux/asec-model.service
+/tests/model_service_helpers.py
+/tests/test_model_service*.py
 
 # Local model-service scratch files (never commit real chat buckets)
 local_scratch/
@@ -47,6 +53,7 @@ local_scratch/
 
 # Android app (app/) - Node, build output and local configuration
 app/node_modules/
+/app/rn-config-check.json
 app/android/.gradle/
 app/android/build/
 app/android/app/build/

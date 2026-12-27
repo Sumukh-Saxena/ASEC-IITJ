@@ -1,6 +1,6 @@
 # AI subsystem (dormant)
 
-AI processing remains in the repository as a stateless proposal subsystem, but it is dormant in the current active deployment. Normal festival operations require no live AI worker, model endpoint, model credentials or model configuration. Do not start `run-live` or model-service templates as part of ordinary deployment.
+The backend retains the stateless proposal subsystem and it is dormant in the current active deployment. Normal festival operations use the managed API and delivery services.
 
 ## Preserved architecture
 
@@ -10,10 +10,18 @@ Before every future model call, required identifiers and personal data must be m
 
 ## Interfaces present in the repository
 
-`backend/ai/` contains the HTTP adapter and factory. The adapter calls the standalone, stateless `model_service/` contract: `POST /v1/relevance`, `POST /v1/proposals`, and `GET /healthz`. The service supports deterministic fake mode and an Ollama backend. It does not call Discord, access SQLite, or persist requests. Prompts are versioned files under `model_service/prompts/`; `model_id`, model version and prompt version travel with results. Local `try`, `compare` and `realcheck` evaluation tools use synthetic or explicitly approved masked data and local checkpoint files; they are separate from festival runtime.
+`backend/ai/` contains the HTTP adapter and factory. It uses the stateless contract `POST /v1/relevance`, `POST /v1/proposals`, and `GET /healthz`. Model ID, model version and prompt version travel with each response.
+
+The standalone `model_service/`, its prompts, dedicated tests and Linux service template are local development files. Existing copies were kept in place when Git tracking ended. To recover these files into a fresh checkout’s working tree:
+
+```powershell
+git restore --source=b777302 --worktree -- model_service deploy/linux/asec-model.service tests/model_service_helpers.py ':(glob)tests/test_model_service*.py'
+```
+
+The standalone service supports deterministic fake mode and Ollama. Its local `try`, `compare`, and `realcheck` tools use synthetic or explicitly approved masked data and local checkpoint files.
 
 If an owner later authorizes activation, backend settings include `AI_BASE_URL`, `AI_MODEL_ID`, `AI_PROMPT_VERSION`, optional bearer `AI_API_KEY`, timeout/attempt limits and per-stage URL/key/model/path overrides. Model-service settings include `MODEL_SERVICE_MODE`, bind host/port, API key, prompt version, and Ollama URL/model/resource limits. Keep the service bound to loopback when co-located; if separated, restrict it to the backend host with a firewall and authentication. Never expose it on the public API proxy. The default AI mode is off; setting endpoint/model values changes behavior and requires explicit activation review. These names describe implementation interfaces, not ordinary deployment configuration.
 
 ## Reactivation boundary
 
-Any future owner-approved activation needs an explicit deployment plan, privacy and data-handling review, masked evaluation set, independently verified model/provider configuration, quality and latency evidence, and checks for the stateless API boundary. Do not treat historical prompt-tuning results as current production quality evidence. Existing implementation interfaces and detailed prompt/model evaluation tooling remain in backend code and tests; they do not imply that a provider is active.\n
+Any future owner-approved activation needs an explicit deployment plan, privacy and data-handling review, masked evaluation set, independently verified model/provider configuration, quality and latency evidence, and checks for the stateless API boundary. Collect current quality and latency evidence before activation.

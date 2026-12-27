@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -102,6 +104,10 @@ def test_environment_example_contains_keys_only() -> None:
     assert "FCM_SERVICE_ACCOUNT_JSON=" in example
 
 
+@pytest.mark.skipif(
+    not (ROOT / "deploy/linux/asec-model.service").is_file(),
+    reason="standalone service template is available only with the local AI sources",
+)
 def test_model_service_unit_is_stateless_hardened_and_not_public() -> None:
     unit = _read("deploy/linux/asec-model.service")
     assert "User=asec" in unit
@@ -185,6 +191,13 @@ def test_ci_pins_every_action_to_a_full_sha() -> None:
     action_refs = re.findall(r"^\s*-?\s*uses:\s*([^\s#]+)", workflow, re.MULTILINE)
     assert action_refs
     assert all(re.search(r"@[0-9a-f]{40}$", reference) for reference in action_refs)
+
+
+def test_ci_type_checks_the_tracked_backend_without_local_ai_sources() -> None:
+    workflow = _read(".github/workflows/ci.yml")
+    config = _read("pyproject.toml")
+    assert re.search(r"(?m)^\s*- run: mypy backend\s*$", workflow)
+    assert 'files = ["backend"]' in config
 
 
 def test_ci_runs_app_checks_and_secret_scan_without_publishing_findings() -> None:
