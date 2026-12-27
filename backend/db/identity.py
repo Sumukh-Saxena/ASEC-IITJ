@@ -114,13 +114,11 @@ def write_identity(
     edition = edition_id.strip()
     if edition == "":
         raise IdentityError("INVALID_EDITION_ID")
-    if environment not in IDENTITY_ENVIRONMENTS:
+    if environment not in {"production", "testing"}:
         raise IdentityError("INVALID_ENVIRONMENT")
     if provenance not in IDENTITY_PROVENANCE:
         raise IdentityError("INVALID_PROVENANCE")
-    if (
-        environment in {"production", "staging"} and provenance != "real"
-    ) or (environment == "testing" and provenance != "synthetic"):
+    if environment == "production" and provenance != "real":
         raise IdentityError("INVALID_IDENTITY_COMBINATION")
     created_at = now.strip()
     if created_at == "":
@@ -175,8 +173,6 @@ def check_profile_database(
         raise IdentityError("DATABASE_PROVENANCE_MISMATCH")
     if environment == "production" and identity.provenance != "real":
         raise IdentityError("PRODUCTION_REJECTS_SYNTHETIC_DATABASE")
-    if environment == "testing" and identity.provenance != "synthetic":
-        raise IdentityError("TESTING_REJECTS_REAL_DATABASE")
 
 
 def sanitize_restored_database(

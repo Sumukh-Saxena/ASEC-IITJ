@@ -47,8 +47,8 @@ def test_checklist_covers_production_endpoint_and_credential_integrity() -> None
         "/readyz",
         "firebase",
         "discord",
-        "remain untouched",
-        "never read, print, or copy credential values",
+        "restricted to authorized operators",
+        "credential values redacted",
     ):
         assert required in checklist
 
@@ -84,6 +84,6 @@ def test_checklist_has_real_contact_slots_evidence_and_pending_statuses() -> Non
 
 def test_checklist_does_not_claim_owner_or_unverified_s12_checks_passed() -> None:
     checklist = _text().lower()
-    assert "this is an owner-run checklist, not evidence that release is ready" in checklist
+    assert "the owner runs these checks" in checklist
     assert checklist.count("| pending |") >= 7
-    assert "does not itself perform" in checklist
+    assert "freeze approval requires a recorded pass on every applicable check" in checklist

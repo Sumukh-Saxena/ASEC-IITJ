@@ -133,8 +133,8 @@ def test_caddy_example_uses_https_and_forwards_to_loopback_api() -> None:
     caddy = _read("deploy/Caddyfile.example")
     assert "https://" in caddy.lower()
     assert "reverse_proxy 127.0.0.1:8765" in caddy
-    assert "staging" in caddy.lower()
-    assert "127.0.0.1:8766" in caddy
+    assert caddy.count("reverse_proxy ") == 1
+    assert "127.0.0.1:8766" not in caddy
     assert "header_up X-Forwarded-For" in caddy
     assert 'Strict-Transport-Security "max-age=31536000"' in caddy
 
@@ -158,12 +158,14 @@ def test_operations_guide_covers_current_managed_operating_requirements() -> Non
 
 def test_consolidated_docs_describe_dormant_ai_and_current_sandbox() -> None:
     deployment = _read("docs/DEPLOYMENT.md").lower()
+    developer_tests = _read("docs/TESTING.md").lower()
     ai_doc = _read("docs/AI.md").lower()
     known_gaps = _read("docs/KNOWN_GAPS.md").lower()
 
-    assert "do not start an ai worker" in deployment
-    assert "http://localhost:8765" in deployment
-    assert "adb reverse" in deployment
+    assert "ai stays dormant" in deployment
+    assert "test-setup --root" in developer_tests
+    assert "loopback binding and simulated delivery" in developer_tests
+    assert "optional loopback sandbox" in developer_tests
     assert "it is dormant in the current active deployment" in ai_doc
     assert "stateless" in ai_doc
     assert "off-host cleanup is not implemented" in known_gaps

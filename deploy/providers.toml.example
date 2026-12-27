@@ -1,0 +1,17 @@
+# Copy to the private shared/providers.toml. Use the same file for both modes.
+[backend]
+public_url = "https://asec.example.edu"
+host = "127.0.0.1"
+port = 8765
+trusted_proxy_cidrs = "127.0.0.1/32"
+
+[firebase]
+project_id = "example-firebase-project"
+google_web_client_id = "1234567890-example.apps.googleusercontent.com"
+client_config = "firebase/google-services.json"
+service_account = "firebase/service-account.json"
+
+[discord]
+client_id = "123456789012345678"
+# 64 hexadecimal characters from the existing Discord application.
+public_key = ""

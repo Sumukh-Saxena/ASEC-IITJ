@@ -75,14 +75,14 @@ from backend.delivery_lock import (
     worker_lock,
 )
 from backend.deployment import (
-    ENVIRONMENT_TESTING,
     LOOPBACK_HOSTS,
+    PROVENANCE_SYNTHETIC,
     DeploymentError,
     DeploymentProfile,
     init_deployment,
     is_profile_config,
     load_deployment_profile,
-    profile_environment,
+    profile_expectation,
     run_doctor,
 )
 from backend.discord_adapter import (
@@ -187,12 +187,12 @@ _SERVE_API_USAGE = (
 )
 
 _DOCTOR_USAGE = (
-    "usage: python -m backend [--profile <deployment.toml>] doctor"
+    "usage: python -m backend [--profile <deployment.toml>] doctor [--config-only]"
 )
 
 _DEPLOYMENT_INIT_USAGE = (
     "usage: python -m backend deployment-init --root <path> --id <edition-id>"
-    " [--environment staging|production]"
+    " [--environment testing|production]"
 )
 
 _DB_INIT_USAGE = (
@@ -1288,7 +1288,11 @@ def _run_serve_api(
         return 2
     host = api_settings.host if host_arg is None else host_arg
     port = api_settings.port if port_arg is None else port_arg
-    if host not in LOOPBACK_HOSTS and profile_environment(config) == ENVIRONMENT_TESTING:
+    expectation = profile_expectation(config)
+    if (
+        host not in LOOPBACK_HOSTS and expectation is not None
+        and expectation.provenance == PROVENANCE_SYNTHETIC
+    ):
         print("testing profiles must bind exclusively to loopback", file=sys.stderr)
         return 2
     if host not in LOOPBACK_HOSTS and not api_settings.allow_non_loopback:
@@ -2646,12 +2650,12 @@ def _run_test_setup(args: Sequence[str]) -> int:
 
 def _run_android_config(args: Sequence[str], profile_path: str | None) -> int:
     options = _parse_cli_options(
-        args, values=frozenset({"--to"}), flags=frozenset({"--compile-only"})
+        args, values=frozenset({"--to"})
     )
     if profile_path is None or options is None or "--to" not in options[0]:
         print(
             "usage: python -m backend --profile <profile> android-config"
-            " --to <file> [--compile-only]",
+            " --to <file>",
             file=sys.stderr,
         )
         return 2
@@ -2660,7 +2664,7 @@ def _run_android_config(args: Sequence[str], profile_path: str | None) -> int:
 
     try:
         export_android_config(
-            profile_path, Path(options[0]["--to"]), compile_only="--compile-only" in options[1]
+            profile_path, Path(options[0]["--to"])
         )
     except (LifecycleError, IdentityError, DeploymentError, ConfigError, ValueError) as error:
         print(f"Android config refused: {error}", file=sys.stderr)
@@ -2697,10 +2701,10 @@ def main(
         if args[0] == "android-config":
             return _run_android_config(args[1:], profile_path)
         if args and args[0] == "doctor":
-            if len(args) != 1:
+            if args[1:] not in ([], ["--config-only"]):
                 print(_DOCTOR_USAGE, file=sys.stderr)
                 return 2
-            return run_doctor(profile_path)
+            return run_doctor(profile_path, config_only=len(args) == 2)
         try:
             profile = load_deployment_profile(profile_path)
         except (DeploymentError, ConfigError) as error:

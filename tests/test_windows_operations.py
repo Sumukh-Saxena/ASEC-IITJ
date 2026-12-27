@@ -19,10 +19,9 @@ pytestmark = pytest.mark.skipif(
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
-        (["-Environment", "production", "-Action", "Reset"], "synthetic"),
+        (["-Environment", "production", "-Action", "Reset"], "only testing"),
         (["-Environment", "production", "-Action", "Start"], "AllowProduction"),
-        (["-Environment", "production", "-Action", "Build", "-CompileOnly"], "staging"),
-        (["-Environment", "staging", "-Action", "Install", "-CompileOnly"], "export or build"),
+        (["-Environment", "staging", "-Action", "Build"], "validateset"),
         (["-Environment", "production", "-Action", "Health", "-Edition", ".."], "edition"),
         (["-Environment", "testing", "-Action", "Start", "-DryRun"], "dry-run"),
     ],
@@ -43,17 +42,21 @@ def test_operations_refuse_unsafe_combinations(
 
 def test_operations_do_not_build_after_failed_config_export(tmp_path: Path) -> None:
     assert POWERSHELL is not None
-    profile = tmp_path / "deployments" / "asec-staging" / "deployment.toml"
+    shared = tmp_path / "shared/providers.toml"
+    shared.parent.mkdir()
+    shared.write_text("[backend]\n", encoding="utf-8")
+    profile = tmp_path / "deployments" / "testing" / "deployment.toml"
     profile.parent.mkdir(parents=True)
     profile.write_text(
-        '[festival]\nid = "asec-staging"\nenvironment = "staging"\n'
+        '[festival]\nid = "testing"\nenvironment = "testing"\n'
+        'shared_config = "../../shared/providers.toml"\n'
         '[modules]\ndev_login = true\n',
         encoding="utf-8",
     )
     completed = subprocess.run(
         [
             POWERSHELL, "-NoProfile", "-File", str(ROOT / "deploy/windows/Invoke-Asec.ps1"),
-            "-LocalRoot", str(tmp_path), "-Environment", "staging", "-Action", "Build",
+            "-LocalRoot", str(tmp_path), "-Environment", "testing", "-Action", "Build",
         ],
         capture_output=True, text=True, timeout=30,
     )
@@ -61,3 +64,42 @@ def test_operations_do_not_build_after_failed_config_export(tmp_path: Path) -> N
     assert "dev login" in completed.stderr
     assert "Gradle" not in completed.stdout + completed.stderr
     assert list(profile.parent.glob("android-*.json")) == []
+
+
+@pytest.mark.parametrize(
+    ("production_database", "production_guild", "error"),
+    [
+        ("../testing/data.db", "123456789012345679", "database paths must be distinct"),
+        ("data.db", "123456789012345678", "must use different discord guilds"),
+    ],
+)
+def test_switch_refuses_colliding_mode_settings(
+    tmp_path: Path, production_database: str, production_guild: str, error: str,
+) -> None:
+    assert POWERSHELL is not None
+    shared = tmp_path / "shared/providers.toml"
+    shared.parent.mkdir()
+    shared.write_text("[backend]\n", encoding="utf-8")
+    for edition, mode, database, guild in (
+        ("testing", "testing", "data.db", "123456789012345678"),
+        ("fest2027", "production", production_database, production_guild),
+    ):
+        profile = tmp_path / "deployments" / edition / "deployment.toml"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            f'[festival]\nid = "{edition}"\nenvironment = "{mode}"\n'
+            'shared_config = "../../shared/providers.toml"\n'
+            f'[database]\npath = "{database}"\n[discord]\nguild_id = "{guild}"\n',
+            encoding="utf-8",
+        )
+    completed = subprocess.run(
+        [
+            POWERSHELL, "-NoProfile", "-File", str(ROOT / "deploy/windows/Invoke-Asec.ps1"),
+            "-LocalRoot", str(tmp_path), "-Environment", "Production", "-Action", "Switch",
+            "-AllowProduction",
+        ],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert completed.returncode != 0
+    assert error in completed.stderr.lower()
+    assert not list(tmp_path.rglob("*.db"))

@@ -38,6 +38,7 @@ from backend.db.migrations import (
 from backend.delivery_lock import ServiceAlreadyRunning, service_lock
 from backend.deployment import (
     ENVIRONMENT_TESTING,
+    PROVENANCE_SYNTHETIC,
     DeploymentProfile,
     profile_expectation,
     require_firebase_verifier,
@@ -144,7 +145,7 @@ def verify_profile_database(
     expectation = profile_expectation(config)
     if expectation is None:
         raise LifecycleError("not a managed deployment profile")
-    if require_verifier and expectation.environment != ENVIRONMENT_TESTING:
+    if require_verifier and expectation.provenance != PROVENANCE_SYNTHETIC:
         try:
             require_firebase_verifier()
         except Exception as error:
@@ -418,9 +419,11 @@ def _prepare_testing_replacement(
             connection,
             edition_id=profile.festival_id,
             environment="testing",
-            provenance="synthetic",
+            provenance=profile.provenance,
             now=now,
         )
+        if profile.provenance != PROVENANCE_SYNTHETIC:
+            return 0
         report = apply_full_fest_roster(connection)
         violations = connection.execute("PRAGMA foreign_key_check").fetchall()
         if violations:
@@ -450,7 +453,7 @@ def create_testing_database(
     service lock is held. A failed replacement leaves the previous database
     in place (see :func:`_reset_under_lock`).
     """
-    if profile.environment != "testing":
+    if profile.provenance != PROVENANCE_SYNTHETIC:
         raise LifecycleError("testing database creation requires a testing profile")
     database = profile.database_path
     stamp = _utc_now() if now is None else now
@@ -550,7 +553,7 @@ def reset_testing_database(
     confirm: str,
     now: str | None = None,
 ) -> ResetResult:
-    """Recreate a clean synthetic testing database, preserving old on failure."""
+    """Recreate a clean Testing database, backing up real test records first."""
     if profile.environment != "testing":
         raise LifecycleError("db-reset is allowed only for a testing profile")
     if confirm != profile.festival_id:
@@ -575,10 +578,10 @@ def reset_testing_database(
     if (
         existing is None
         or existing.environment != "testing"
-        or existing.provenance != "synthetic"
+        or existing.provenance != profile.provenance
         or existing.edition_id != profile.festival_id
     ):
-        raise LifecycleError("refusing to reset a database that is not synthetic testing")
+        raise LifecycleError("refusing to reset a database that does not match the testing profile")
     if pending:
         raise LifecycleError(
             "testing database has pending migrations; migrate before reset"
@@ -586,6 +589,15 @@ def reset_testing_database(
 
     try:
         with service_lock(database):
+            if verify_profile_database(profile.config, database) != existing:
+                raise LifecycleError("testing database identity changed during reset")
+            if profile.provenance != PROVENANCE_SYNTHETIC:
+                try:
+                    backup = backup_database(database, profile.backup_directory)
+                except (BackupError, OSError, sqlite3.Error) as error:
+                    raise LifecycleError("verified backup before reset failed") from error
+                if backup.path is None:
+                    raise LifecycleError("verified backup before reset was not published")
             return _reset_under_lock(profile, database=database, stamp=stamp)
     except ServiceAlreadyRunning as error:
         raise LifecycleError(

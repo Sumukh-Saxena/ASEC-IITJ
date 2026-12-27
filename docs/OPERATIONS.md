@@ -1,27 +1,8 @@
 # Operations
 
-## Windows edition commands
+## Windows operations
 
-Run from the checkout. The Windows wrapper always requires an environment. It selects the matching external profile and records its own API and delivery processes in that deployment directory. Existing Windows scheduled tasks and Linux services are managed through their corresponding service managers.
-
-```powershell
-$asec = '.\deploy\windows\Invoke-Asec.ps1'
-& $asec -Environment testing -Action Health
-& $asec -Environment testing -Action Start
-& $asec -Environment testing -Action Stop
-& $asec -Environment staging -Action Validate
-& $asec -Environment staging -Action Start
-& $asec -Environment staging -Action Stop
-& $asec -Environment production -Action Health
-& $asec -Environment production -Action Start -AllowProduction
-& $asec -Environment production -Action Stop
-```
-
-Use `-Edition` for a different named staging or production deployment. To switch active production editions, validate the destination first, then invoke `-Environment production -Action Switch -FromEdition <old-id> -Edition <new-id> -AllowProduction`. If the destination fails to start, use its log files to diagnose it and start the previous edition explicitly when appropriate.
-
-Each profile's `logging.directory` contains `asec.log` and per-run API and delivery output. A failing `Health` or `Validate` means the profile or database did not pass `doctor`. For a running service, use its `/readyz` endpoint and the externally routed HTTPS address for live reachability.
-
-Use the same managed profile for API and delivery. The API binds to the configured loopback interface behind an HTTPS reverse proxy. Confirm trusted proxy ranges, TLS and HSTS against the actual request path. Keep logs and profiles readable only by authorized operators.
+Follow the [owner guide](OWNER_GUIDE.md) for the operational wrapper. Select the same mode for the API and delivery process, and stop both before switching. Each mode’s `logging.directory` holds `asec.log` and the service logs. `Validate` checks configuration, while `Health` checks the selected database and public HTTPS readiness.
 
 ## Foreground PowerShell services
 
@@ -47,7 +28,7 @@ $profile = 'D:\ASEC-Local\deployments\my-fest-2027\deployment.toml'
 & $python -m backend --profile $profile deliver
 ```
 
-Stop either foreground process with **Ctrl+C** in its terminal. Run one delivery process per database. Follow [Deployment](DEPLOYMENT.md) to configure optional Discord linking and interactions.
+Stop either foreground process with **Ctrl+C** in its terminal. Run one delivery process per database. Follow [Deployment](DEPLOYMENT.md) to configure Discord linking and interactions.
 
 ## Windows scheduled tasks
 
@@ -81,7 +62,7 @@ Keep both editions' data directories.
 
 ## Linux systemd
 
-Install the source with its Python environment at `/opt/asec`, create the restricted `asec` service account, and place the edition profile at `/etc/asec/deployment.toml` with its protected sibling configuration. The base units allow write access to `/var/lib/asec` and `/var/backups/asec`. Configure writable operational directories beneath those paths and give the service account the correct permissions.
+Install the source with its Python environment at `/opt/asec`, create the restricted `asec` service account, and place the edition profile at `/etc/asec/deployment.toml` and set `festival.shared_config` to the protected shared provider file. The base units allow write access to `/var/lib/asec` and `/var/backups/asec`. Configure writable operational directories beneath those paths and give the service account the correct permissions.
 
 ```bash
 cd /opt/asec
@@ -134,7 +115,7 @@ Run `db-status` again, start delivery, and verify readiness, sign-in and notific
 | API does not start | Selected profile, service permissions, `doctor`, bind address, pending migrations and port ownership. |
 | Sign-in rejected | Google provider, institute domain and roster mapping. For sandbox, confirm the verified synthetic profile and loopback connection. |
 | Notifications remain pending | Confirm delivery runs once on the same database, check `delivery_paused` and inspect sanitized provider health. |
-| App reaches wrong edition | Compare the backend edition ID with the profile used to export Android settings. Rebuild for the intended endpoint if required. |
+| App reaches wrong edition | Check which mode owns the endpoint and its selected database. Both modes use the same APK when their shared client settings match. |
 | Discord interactions fail | Confirm selected guild and application, callback/interaction routes, and provider configuration. |
 | Backup or migration fails | Stop writers, preserve the source and backup, and recover to a fresh path. |
 

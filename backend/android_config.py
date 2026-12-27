@@ -13,10 +13,11 @@ from urllib.parse import urlsplit
 from backend.config import PUBLIC_BASE_URL_KEY, Config, load_fest_settings
 from backend.db.identity import check_profile_database, read_identity
 from backend.deployment import (
-    ANDROID_PACKAGES,
+    ANDROID_DEBUG_PACKAGE,
+    ANDROID_PACKAGE,
     ANDROID_TEST_API_URL,
-    ENVIRONMENT_STAGING,
     ENVIRONMENT_TESTING,
+    ENVIRONMENTS,
     DeploymentError,
     DeploymentProfile,
     _boolean,
@@ -24,13 +25,12 @@ from backend.deployment import (
     _table,
     _text,
     load_deployment_profile,
-    require_isolated_firebase_project,
+    load_shared_providers,
     resolve_profile_path,
+    shared_provider_path,
     validate_google_services,
 )
 from backend.lifecycle import verify_profile_database
-
-COMPILE_ONLY_URL = "https://asec-staging-compile.invalid"
 
 
 def _testing_settings(profile: DeploymentProfile) -> dict[str, object]:
@@ -71,7 +71,7 @@ def _digest(path: Path) -> str:
 
 
 def _deployed_settings(
-    data: dict[str, object], path: Path, environment: str, package: str, *, compile_only: bool
+    data: dict[str, object], providers: dict[str, object], provider_root: Path
 ) -> dict[str, object]:
     modules = _table(data, "modules", required=True)
     if _boolean(modules, "modules", "dev_login", False):
@@ -79,10 +79,8 @@ def _deployed_settings(
     notifications = _text(modules, "modules", "notifications") or "fcm"
     if notifications.lower() != "fcm":
         raise DeploymentError("Android release profiles require FCM notification routing")
-    if compile_only:
-        return {"apiBaseUrl": COMPILE_ONLY_URL, "notifications": "off"}
 
-    backend = _table(data, "backend", required=True)
+    backend = _table(providers, "backend", required=True)
     url = _text(backend, "backend", "public_url", required=True) or ""
     api_url = load_fest_settings(Config({PUBLIC_BASE_URL_KEY: url})).public_base_url or ""
     parsed = urlsplit(api_url)
@@ -90,18 +88,17 @@ def _deployed_settings(
     if parsed.scheme != "https" or not hostname or hostname.endswith(".invalid"):
         raise DeploymentError("Android release profiles require a non-placeholder HTTPS URL")
 
-    firebase = _table(data, "firebase", required=True)
+    firebase = _table(providers, "firebase", required=True)
     project = _text(firebase, "firebase", "project_id", required=True) or ""
-    require_isolated_firebase_project(path, environment, project)
     web_client = _text(firebase, "firebase", "google_web_client_id", required=True) or ""
     if not re.fullmatch(r"[a-zA-Z0-9-]+\.apps\.googleusercontent\.com", web_client):
         raise DeploymentError("Android requires a valid Google web OAuth client ID")
     config_path = _text(firebase, "firebase", "client_config", required=True) or ""
-    client_config = resolve_profile_path(config_path, base=path.parent)
+    client_config = resolve_profile_path(config_path, base=provider_root)
     firebase_digest = _digest(client_config)
     validate_google_services(
         client_config, expected_project_id=project,
-        expected_web_client_id=web_client, expected_package=package,
+        expected_web_client_id=web_client, expected_package=ANDROID_PACKAGE,
     )
     if _digest(client_config) != firebase_digest:
         raise DeploymentError("Firebase Android config changed during export")
@@ -116,7 +113,7 @@ def _deployed_settings(
 
 
 def export_android_config(
-    profile_path: str | Path, destination: Path, *, compile_only: bool = False
+    profile_path: str | Path, destination: Path
 ) -> None:
     """Export public build inputs while leaving deployment checks on the server path."""
     path = Path(profile_path).resolve()
@@ -124,26 +121,28 @@ def export_android_config(
     data = _load_toml(path)
     festival = _table(data, "festival", required=True)
     environment = _text(festival, "festival", "environment", required=True) or ""
-    package = ANDROID_PACKAGES.get(environment)
-    if package is None:
+    if environment not in ENVIRONMENTS:
         raise DeploymentError("Unknown Android profile environment")
-    if compile_only and environment != ENVIRONMENT_STAGING:
-        raise DeploymentError("Compile-only configuration is limited to staging")
-    testing = environment == ENVIRONMENT_TESTING
+    shared = shared_provider_path(data, path.parent)
+    testing = environment == ENVIRONMENT_TESTING and shared is None
     settings: dict[str, object] = {
-        "environment": environment,
-        "applicationId": package,
+        "environment": "testing" if testing else "release",
+        "applicationId": ANDROID_DEBUG_PACKAGE if testing else ANDROID_PACKAGE,
         "profilePath": str(path),
         "profileSha256": profile_digest,
         "testing": testing,
-        "compileOnly": compile_only,
     }
     if testing:
         settings.update(_testing_settings(load_deployment_profile(path)))
+    elif shared is None:
+        settings.update(_deployed_settings(data, data, path.parent))
     else:
-        settings.update(
-            _deployed_settings(data, path, environment, package, compile_only=compile_only)
-        )
+        shared_digest = _digest(shared)
+        providers = load_shared_providers(shared, data)
+        settings.update(_deployed_settings(data, providers, shared.parent))
+        if _digest(shared) != shared_digest:
+            raise DeploymentError("Shared configuration changed during Android export")
+        settings.update(sharedConfigPath=str(shared), sharedConfigSha256=shared_digest)
     if _digest(path) != profile_digest:
         raise DeploymentError("Deployment profile changed during Android export")
 

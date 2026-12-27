@@ -6,8 +6,7 @@ const { createHash } = require('crypto');
 
 const packages = {
   testing: 'com.asec.app.debug',
-  staging: 'com.asec.app.staging',
-  production: 'com.asec.app',
+  release: 'com.asec.app',
 };
 const providerFields = [
   'firebaseProjectId', 'googleWebClientId', 'googleServicesPath', 'googleServicesSha256',
@@ -41,20 +40,20 @@ function parseJson(contents, label) {
   throw new Error(label + ' must be a JSON object.');
 }
 
-function validateAndroidBuild(settings, { environment, signer, compileOnly = false }) {
+function validateAndroidBuild(settings, { environment, signer }) {
   if (!Object.hasOwn(packages, environment) || settings.environment !== environment) {
     throw new Error('Android configuration does not match the selected environment.');
   }
   if (settings.applicationId !== packages[environment]) {
     throw new Error('Android configuration has the wrong application package.');
   }
-  if (settings.compileOnly !== compileOnly) {
-    throw new Error('Staging compile-only configuration requires explicit build selection.');
-  }
   readCurrent(settings.profilePath, settings.profileSha256, 'Deployment profile');
+  if (settings.sharedConfigPath !== undefined || settings.sharedConfigSha256 !== undefined) {
+    readCurrent(settings.sharedConfigPath, settings.sharedConfigSha256, 'Shared configuration');
+  }
 
   if (environment === 'testing') {
-    if (compileOnly || settings.testing !== true || settings.apiBaseUrl !== 'http://localhost:8765' ||
+    if (settings.testing !== true || settings.apiBaseUrl !== 'http://localhost:8765' ||
         settings.notifications !== 'simulated' || !Array.isArray(settings.identities) ||
         settings.identities.some((entry) => !entry.rollNumber?.toLowerCase().startsWith('fake-')) ||
         providerFields.some((field) => Object.hasOwn(settings, field))) {
@@ -73,14 +72,6 @@ function validateAndroidBuild(settings, { environment, signer, compileOnly = fal
   )) {
     throw new Error('Release builds refuse synthetic configuration.');
   }
-  if (compileOnly) {
-    if (environment !== 'staging' || settings.apiBaseUrl !== 'https://asec-staging-compile.invalid' ||
-        settings.notifications !== 'off' || providerFields.some((field) => Object.hasOwn(settings, field))) {
-      throw new Error('Staging compile-only builds require an isolated URL and no provider configuration.');
-    }
-    return { apiBaseUrl: settings.apiBaseUrl };
-  }
-
   let url;
   try {
     url = new URL(settings.apiBaseUrl);
@@ -135,7 +126,6 @@ function main() {
     const publicSettings = validateAndroidBuild(settings, {
       environment: environment ?? 'testing',
       signer: parameter('--signer-sha1'),
-      compileOnly: process.argv.includes('--compile-only'),
     });
     content = '// Generated from ASEC_ANDROID_CONFIG.\n' +
       'export const ANDROID_SETTINGS = ' + JSON.stringify(publicSettings, null, 2) + ';\n';

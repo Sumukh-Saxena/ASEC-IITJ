@@ -110,7 +110,7 @@ from backend.db.connection import connect_readonly, transaction
 from backend.db.identity import IdentityError, check_profile_database, read_identity
 from backend.db.migrations import MigrationError, schema_is_current
 from backend.deployment import (
-    ENVIRONMENT_TESTING,
+    PROVENANCE_SYNTHETIC,
     is_profile_config,
     profile_expectation,
 )
@@ -1011,7 +1011,7 @@ def dev_login(
             profile = profile_expectation(config)
             if (
                 profile is None
-                or profile.environment != ENVIRONMENT_TESTING
+                or profile.provenance != PROVENANCE_SYNTHETIC
                 or not body.roll_number.strip().lower().startswith("fake-")
             ):
                 raise ApiError("FORBIDDEN")

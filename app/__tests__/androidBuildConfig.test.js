@@ -28,10 +28,9 @@ describe('managed Android build configuration', () => {
       }],
     }));
     settings = {
-      environment: 'production',
+      environment: 'release',
       applicationId: 'com.asec.app',
       testing: false,
-      compileOnly: false,
       notifications: 'fcm',
       apiBaseUrl: 'https://release.example.edu',
       profilePath,
@@ -46,7 +45,7 @@ describe('managed Android build configuration', () => {
   afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
   it('exports only public runtime settings for the selected production signer', () => {
-    expect(validateAndroidBuild(settings, { environment: 'production', signer })).toEqual({
+    expect(validateAndroidBuild(settings, { environment: 'release', signer })).toEqual({
       apiBaseUrl: settings.apiBaseUrl, googleWebClientId: webClient,
     });
   });
@@ -59,44 +58,39 @@ describe('managed Android build configuration', () => {
     [{ notifications: 'simulated' }, 'notification'],
   ])('rejects inconsistent release settings %j', (fields, reason) => {
     expect(() => validateAndroidBuild({ ...settings, ...fields }, {
-      environment: 'production', signer,
+      environment: 'release', signer,
     })).toThrow(new RegExp(reason, 'i'));
   });
 
   it('rejects the wrong environment, signer or stale profile', () => {
     expect(() => validateAndroidBuild(settings, { environment: 'staging', signer })).toThrow(/environment/);
     expect(() => validateAndroidBuild(settings, {
-      environment: 'production', signer: 'b'.repeat(40),
+      environment: 'release', signer: 'b'.repeat(40),
     })).toThrow(/certificate/);
     fs.appendFileSync(settings.profilePath, '# edited after export');
-    expect(() => validateAndroidBuild(settings, { environment: 'production', signer })).toThrow(/stale/);
+    expect(() => validateAndroidBuild(settings, { environment: 'release', signer })).toThrow(/stale/);
   });
 
   it('rejects stale Firebase files even when the edited file remains valid JSON', () => {
     fs.appendFileSync(settings.googleServicesPath, '\n');
-    expect(() => validateAndroidBuild(settings, { environment: 'production', signer })).toThrow(/stale/);
+    expect(() => validateAndroidBuild(settings, { environment: 'release', signer })).toThrow(/stale/);
   });
 
   it('redacts malformed provider content even when it is bound to the export', () => {
     fs.writeFileSync(settings.googleServicesPath, 'opaque-sensitive-fixture');
     settings.googleServicesSha256 = hash(settings.googleServicesPath);
-    expect(() => validateAndroidBuild(settings, { environment: 'production', signer }))
+    expect(() => validateAndroidBuild(settings, { environment: 'release', signer }))
       .toThrow(/^Firebase Android file must be a JSON object\.$/);
   });
 
-  it('requires explicit staging-only compile configuration without provider settings', () => {
-    const { profilePath, profileSha256 } = settings;
-    const compile = {
-      profilePath, profileSha256, environment: 'staging', applicationId: 'com.asec.app.staging',
-      testing: false, compileOnly: true, notifications: 'off',
-      apiBaseUrl: 'https://asec-staging-compile.invalid',
-    };
-    expect(() => validateAndroidBuild(compile, { environment: 'staging' })).toThrow(/compile-only/);
-    expect(validateAndroidBuild(compile, { environment: 'staging', compileOnly: true })).toEqual({
-      apiBaseUrl: compile.apiBaseUrl,
-    });
-    expect(() => validateAndroidBuild({ ...compile, googleServicesPath: settings.googleServicesPath }, {
-      environment: 'staging', compileOnly: true,
-    })).toThrow(/provider/);
+  it('rejects a stale shared provider configuration', () => {
+    const sharedConfigPath = path.join(root, 'providers.toml');
+    fs.writeFileSync(sharedConfigPath, '[backend]\n');
+    const sharedConfigSha256 = hash(sharedConfigPath);
+    fs.appendFileSync(sharedConfigPath, '# edited after export');
+    expect(() => validateAndroidBuild(
+      { ...settings, sharedConfigPath, sharedConfigSha256 },
+      { environment: 'release', signer },
+    )).toThrow(/stale/);
   });
 });

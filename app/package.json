@@ -5,7 +5,6 @@
   "scripts": {
     "android": "react-native run-android --mode syntheticDebug --appId com.asec.app.debug",
     "build:android": "cd android && gradlew.bat assembleSyntheticDebug",
-    "build:android:staging": "cd android && gradlew.bat assembleStagingRelease",
     "build:android:release": "cd android && gradlew.bat assembleProductionRelease",
     "lint": "eslint . --max-warnings=0",
     "start": "react-native start",

@@ -30,7 +30,7 @@ The backend stages notification records; the delivery process sends configured p
 
 ## Security boundaries
 
-Deployed production and staging use HTTPS. The owner-approved exception allows only Android debug over `http://localhost:8765` through ADB reverse for an explicitly testing profile with a verified synthetic database and loopback-only backend. Release builds exclude the exception and identity selector. See [DECISIONS.md](DECISIONS.md) and [Deployment](DEPLOYMENT.md).
+Testing and Production use HTTPS and share one public endpoint. Each uses an independent database. The owner-approved exception allows only Android debug over `http://localhost:8765` through ADB reverse for an explicitly testing profile with a verified synthetic database and loopback-only backend. Release builds exclude the exception and identity selector. See [DECISIONS.md](DECISIONS.md) and [Deployment](DEPLOYMENT.md).
 
 ## Source layout
 

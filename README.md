@@ -16,7 +16,7 @@ flowchart LR
   Delivery --> FCM[Firebase Cloud Messaging]
 ```
 
-Production and deployed staging use HTTPS. The approved local exception is limited to a debug Android build over `http://localhost:8765` via ADB reverse, explicitly testing profile, verified synthetic database and loopback-only backend. Release builds exclude this exception and the development identity selector.
+Testing and Production use HTTPS. The approved local exception is limited to a debug Android build over `http://localhost:8765` via ADB reverse, explicitly testing profile, verified synthetic database and loopback-only backend. Release builds exclude this exception and the development identity selector.
 
 ## Project structure
 
@@ -30,15 +30,7 @@ Production and deployed staging use HTTPS. The approved local exception is limit
 
 ## Quick start
 
-Use `D:\ASEC` for the checkout and `D:\ASEC-Local` for authoritative profiles, credentials, databases, backups, logs and APKs.
-
-| Environment | Application | Purpose |
-|---|---|---|
-| Testing | `com.asec.app.debug` | Local synthetic roles, Metro, ADB reverse and simulated notifications |
-| Staging | `com.asec.app.staging` | Independent HTTPS backend, campus volunteers, Google sign-in and staging FCM |
-| Production | `com.asec.app` | Festival data, production HTTPS and existing production signing identity |
-
-On Windows with Python 3.12, Node and the Android SDK, install dependencies once.
+Use `D:\ASEC` for the checkout and `D:\ASEC-Local` for private configuration, databases, backups and the release APK. Install dependencies once on Windows using Python 3.12, Node and the Android SDK.
 
 ```powershell
 Set-Location D:\ASEC
@@ -48,10 +40,9 @@ $python = 'D:\ASEC\.venv\Scripts\python.exe'
 npm --prefix app ci
 if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
 .\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Initialize
-.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Health
 ```
 
-Use [Testing](docs/TESTING.md) for phone rehearsal and [Release](docs/RELEASE.md) for build commands.
+Use the [owner guide](docs/OWNER_GUIDE.md) for the two-mode workflow and phone verification. See [Release](docs/RELEASE.md) for APK signing.
 
 ## Documentation
 

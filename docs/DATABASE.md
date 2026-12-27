@@ -2,23 +2,23 @@
 
 ## Windows commands for a selected environment
 
-Run from the checkout. Stage the consenting testers' CSV files under the staging edition's private `roster` directory. Initialize a deployed database only after the profile validates and the edition's data source has been selected.
+Run from the checkout. Place the consenting testers’ CSV files under the Testing profile’s private `roster` directory. Initialize a deployed database only after the profile validates and the edition's data source has been selected.
 
 ```powershell
 $asec = '.\deploy\windows\Invoke-Asec.ps1'
-$staging = 'D:\ASEC-Local\deployments\asec-staging'
-& $asec -Environment staging -Action Initialize
-& $asec -Environment staging -Action DatabaseStatus
-& $asec -Environment staging -Action RosterImport -Roster "$staging\roster\roster.csv" -Verticals "$staging\roster\verticals.csv"
-& $asec -Environment staging -Action RosterCheck -Roster "$staging\roster\roster.csv"
-& $asec -Environment staging -Action Backup
-& $asec -Environment staging -Action Stop
-& $asec -Environment staging -Action Migrate -DryRun
-& $asec -Environment staging -Action Migrate
-& $asec -Environment staging -Action Recover -BackupFile "$staging\backups\<backup>.sqlite3" -RestoreTo 'data\recovered.sqlite3'
+$testing = 'D:\ASEC-Local\deployments\testing'
+& $asec -Environment Testing -Action Initialize
+& $asec -Environment Testing -Action DatabaseStatus
+& $asec -Environment Testing -Action RosterImport -Roster "$testing\roster\roster.csv" -Verticals "$testing\roster\verticals.csv"
+& $asec -Environment Testing -Action RosterCheck -Roster "$testing\roster\roster.csv"
+& $asec -Environment Testing -Action Backup
+& $asec -Environment Testing -Action Stop
+& $asec -Environment Testing -Action Migrate -DryRun
+& $asec -Environment Testing -Action Migrate
+& $asec -Environment Testing -Action Recover -BackupFile "$testing\backups\<backup>.sqlite3" -RestoreTo 'data\recovered.sqlite3'
 ```
 
-Managed migration checks the database identity, excludes API, worker, delivery and cleanup using the database locks, and verifies a backup before applying forward migrations. Recovery writes to a new file. Inspect the restored copy and review paused delivery before selecting it in the profile. Production initialization, migration, recovery and roster writes require `-AllowProduction`. Reset requires the testing environment and the exact synthetic edition ID.
+Managed migration checks the database identity, excludes API, worker, delivery and cleanup using the database locks, and verifies a backup before applying forward migrations. Recovery writes to a new file. Inspect the restored copy and review paused delivery before selecting it in the profile. Production initialization, migration, recovery and roster writes require `-AllowProduction`. Reset requires Testing and the exact edition ID. Real Testing is backed up before reset.
 
 Each festival edition owns an independent SQLite database. The backend applies forward-only, checksummed migrations. Keep the deployment profile, backups and real roster data outside Git.
 
@@ -130,6 +130,6 @@ $newDatabasePath = Join-Path $deploymentRoot ('data\recovered-' + (Get-Date -For
 
 The import validates the source edition and environment, creates a fresh instance identity, revokes old sessions, deactivates push endpoints and pauses delivery. Validate the imported copy with the read-only check. Keep the original database and update only `[database].path` in the selected profile after verification. Run `db-status` and `doctor` on that profile, start the API, and rehearse a fresh sign-in. Delivery requires an explicit Admin resume after the restored data and recipient state are reviewed. See [Operations](OPERATIONS.md).
 
-Unidentified legacy backups use the guarded offline `restore` command to create a new copy. Adoption of an unidentified standalone database is production/staging owner work with a verified backup and `db-init --adopt-legacy`. Use `db-import` for managed backups. Synthetic reset and roster reload are covered in [Testing](TESTING.md).
+Unidentified legacy backups use the guarded offline `restore` command to create a new copy. Adoption of an unidentified standalone database is Production owner work with a verified backup and `db-init --adopt-legacy`. Use `db-import` for managed backups. Testing reset and roster reload are covered in the [owner guide](OWNER_GUIDE.md).
 
 The SRS DR-07 retention procedure also covers exports, backups and off-host copies. Keep cleanup disabled until its documented prerequisites are satisfied.

@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from backend.config import (
     AI_API_KEY_KEY,
@@ -93,17 +94,12 @@ from backend.privacy import PRIVACY_NOTICE_FILE_KEY, PRIVACY_NOTICE_VERSION_KEY
 PROFILE_FILENAME = "deployment.toml"
 SECRETS_FILENAME = "secrets.env"
 ENVIRONMENT_PRODUCTION = "production"
-ENVIRONMENT_STAGING = "staging"
 ENVIRONMENT_TESTING = "testing"
-ENVIRONMENTS = (ENVIRONMENT_PRODUCTION, ENVIRONMENT_STAGING, ENVIRONMENT_TESTING)
+ENVIRONMENTS = (ENVIRONMENT_PRODUCTION, ENVIRONMENT_TESTING)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 ANDROID_TEST_API_URL = "http://localhost:8765"
 ANDROID_PACKAGE = "com.asec.app"
-ANDROID_PACKAGES = {
-    ENVIRONMENT_TESTING: "com.asec.app.debug",
-    ENVIRONMENT_STAGING: "com.asec.app.staging",
-    ENVIRONMENT_PRODUCTION: ANDROID_PACKAGE,
-}
+ANDROID_DEBUG_PACKAGE = "com.asec.app.debug"
 PROVENANCE_REAL = "real"
 PROVENANCE_SYNTHETIC = "synthetic"
 
@@ -186,7 +182,7 @@ class DeploymentError(Exception):
 
 @dataclass(frozen=True)
 class DeploymentProfile:
-    """Validated, resolved deployment profile; never contains secret values."""
+    """Validated deployment profile with secret-free display output."""
 
     path: Path
     root: Path
@@ -209,7 +205,7 @@ class DeploymentProfile:
     @property
     def provenance(self) -> str:
         return (
-            PROVENANCE_SYNTHETIC if self.environment == ENVIRONMENT_TESTING
+            PROVENANCE_SYNTHETIC if self.notifications != PUSH_PROVIDER_FCM
             else PROVENANCE_REAL
         )
 
@@ -241,13 +237,10 @@ def profile_environment(config: Config) -> str | None:
 class _ProfileExpectation:
     """The profile fields a database identity must match (no settings/secrets)."""
 
-    def __init__(self, *, festival_id: str, environment: str) -> None:
+    def __init__(self, *, festival_id: str, environment: str, provenance: str) -> None:
         self.festival_id = festival_id
         self.environment = environment
-        self.provenance = (
-            PROVENANCE_SYNTHETIC if environment == ENVIRONMENT_TESTING
-            else PROVENANCE_REAL
-        )
+        self.provenance = provenance
 
 
 def profile_expectation(config: Config) -> _ProfileExpectation | None:
@@ -256,7 +249,11 @@ def profile_expectation(config: Config) -> _ProfileExpectation | None:
     if environment is None:
         return None
     return _ProfileExpectation(
-        festival_id=load_festival_id(config), environment=environment
+        festival_id=load_festival_id(config), environment=environment,
+        provenance=(
+            PROVENANCE_REAL if load_push_provider(config) == PUSH_PROVIDER_FCM
+            else PROVENANCE_SYNTHETIC
+        ),
     )
 
 
@@ -423,28 +420,22 @@ def _read_bounded_text(path: Path, label: str) -> str:
         raise DeploymentError(f"{label} file could not be read") from error
 
 
-def require_isolated_firebase_project(profile_path: Path, environment: str, project: str) -> None:
-    """Reject shared routing when both profiles are in the same managed root."""
-    root = profile_path.parent.parent
-    if root.name != "deployments":
-        return
-    other_environment = (
-        ENVIRONMENT_PRODUCTION if environment == ENVIRONMENT_STAGING else ENVIRONMENT_STAGING
+def shared_provider_path(data: dict[str, Any], root: Path) -> Path | None:
+    festival = _table(data, "festival", required=True)
+    value = _text(festival, "festival", "shared_config")
+    return resolve_profile_path(value, base=root) if value else None
+
+
+def load_shared_providers(path: Path, data: dict[str, Any]) -> dict[str, Any]:
+    shared = _load_toml(path)
+    if shared.keys() - {"backend", "firebase", "discord"}:
+        raise DeploymentError("shared configuration accepts backend, firebase and discord")
+    if {"backend", "firebase"} & data.keys():
+        raise DeploymentError("backend and Firebase settings belong in shared configuration")
+    _check_keys(
+        _table(shared, "discord", required=False), "discord", {"client_id", "public_key"}
     )
-    for sibling in root.glob("*/deployment.toml"):
-        if sibling == profile_path:
-            continue
-        try:
-            data = _load_toml(sibling)
-            festival = _table(data, "festival", required=False)
-            firebase = _table(data, "firebase", required=False)
-        except DeploymentError:
-            continue
-        if (
-            festival.get("environment") == other_environment
-            and firebase.get("project_id") == project
-        ):
-            raise DeploymentError("Staging and production require separate Firebase projects")
+    return shared
 
 
 def validate_google_services(
@@ -549,7 +540,7 @@ def load_deployment_profile(
     _check_keys(
         festival,
         "festival",
-        {"id", "name", "environment", "timezone", "allowed_email_domain"},
+        {"id", "name", "environment", "timezone", "allowed_email_domain", "shared_config"},
     )
     festival_id = _text(festival, "festival", "id", required=True) or ""
     if not _EDITION_ID.fullmatch(festival_id):
@@ -560,7 +551,7 @@ def load_deployment_profile(
     environment = _text(festival, "festival", "environment", required=True) or ""
     if environment not in ENVIRONMENTS:
         raise DeploymentError(
-            "[festival].environment must be 'production', 'staging' or 'testing'"
+            "[festival].environment must be 'production' or 'testing'"
         )
     timezone_name = _text(festival, "festival", "timezone", required=True) or ""
     from backend.timezones import resolve_time_zone
@@ -573,13 +564,16 @@ def load_deployment_profile(
     if next((True for ch in allowed_domain if ch.isspace()), False):
         raise DeploymentError("[festival].allowed_email_domain must not contain spaces")
 
-    testing = environment == ENVIRONMENT_TESTING
+    shared_path = shared_provider_path(data, root)
+    shared = load_shared_providers(shared_path, data) if shared_path else data
+    provider_root = shared_path.parent if shared_path else root
+    testing = environment == ENVIRONMENT_TESTING and shared_path is None
 
-    backend_table = _table(data, "backend", required=False)
+    backend_table = _table(shared, "backend", required=False)
     _check_keys(
         backend_table,
         "backend",
-        {"host", "port", "public_url", "allow_non_loopback"},
+        {"host", "port", "public_url", "allow_non_loopback", "trusted_proxy_cidrs"},
     )
     host = _text(backend_table, "backend", "host") or "127.0.0.1"
     port = _integer(backend_table, "backend", "port", 8765)
@@ -649,7 +643,7 @@ def load_deployment_profile(
     secrets_path = root / SECRETS_FILENAME
     secrets_values = _load_secrets(secrets_path)
 
-    firebase = _table(data, "firebase", required=False)
+    firebase = _table(shared, "firebase", required=False)
     _check_keys(
         firebase,
         "firebase",
@@ -683,35 +677,43 @@ def load_deployment_profile(
             )
         firebase_project = firebase_project or ""
         web_client_id = web_client_id or ""
-        require_isolated_firebase_project(profile_path, environment, firebase_project)
         client_config_path = resolve_profile_path(
-            client_config_text or "", base=root
+            client_config_text or "", base=provider_root
         )
         service_account_path = resolve_profile_path(
-            service_account_text or "", base=root
+            service_account_text or "", base=provider_root
         )
         validate_google_services(
             client_config_path,
             expected_project_id=firebase_project,
             expected_web_client_id=web_client_id,
-            expected_package=ANDROID_PACKAGES[environment],
+            expected_package=ANDROID_PACKAGE,
         )
         service_account_json = validate_service_account_json(
             service_account_path, expected_project_id=firebase_project
         )
 
     discord = _table(data, "discord", required=False)
-    _check_keys(
-        discord,
-        "discord",
-        {"enabled", "guild_id", "client_id", "public_key"},
-    )
-    discord_enabled = _boolean(discord, "discord", "enabled", False)
+    discord_fields = {"enabled", "guild_id"}
+    if shared_path is None:
+        discord_fields.update({"client_id", "public_key"})
+    _check_keys(discord, "discord", discord_fields)
+    discord_enabled = _boolean(discord, "discord", "enabled", shared_path is not None)
     discord_guild = _text(discord, "discord", "guild_id")
-    discord_client = _text(discord, "discord", "client_id")
-    discord_public = _text(discord, "discord", "public_key")
-    discord_bot = secrets_values.get(DISCORD_BOT_TOKEN_KEY)
-    discord_secret = secrets_values.get(DISCORD_CLIENT_SECRET_KEY)
+    discord_provider = _table(shared, "discord", required=False)
+    discord_client = _text(discord_provider, "discord", "client_id")
+    discord_public = _text(discord_provider, "discord", "public_key")
+    provider_secrets = secrets_values
+    if shared_path is not None:
+        if secrets_values.keys() - {API_RATE_LIMIT_HMAC_KEY}:
+            raise DeploymentError("mode secrets.env accepts only the rate-limit key")
+        provider_secrets = _load_secrets(provider_root / SECRETS_FILENAME)
+        if provider_secrets.keys() - {DISCORD_BOT_TOKEN_KEY, DISCORD_CLIENT_SECRET_KEY}:
+            raise DeploymentError("shared secrets.env accepts only Discord credentials")
+    discord_bot = provider_secrets.get(DISCORD_BOT_TOKEN_KEY)
+    discord_secret = provider_secrets.get(DISCORD_CLIENT_SECRET_KEY)
+    if shared_path is not None and not discord_enabled:
+        raise DeploymentError("operational profiles require Discord")
     if testing and (
         discord_enabled or discord_bot is not None or discord_secret is not None
     ):
@@ -775,7 +777,11 @@ def load_deployment_profile(
     if notice_file is not None and notice_version is not None:
         values[PRIVACY_NOTICE_FILE_KEY] = str(resolve_profile_path(notice_file, base=root))
         values[PRIVACY_NOTICE_VERSION_KEY] = notice_version
-    trusted_proxies = _text(policy, "policy", "trusted_proxy_cidrs")
+    trusted_proxies = _text(backend_table, "backend", "trusted_proxy_cidrs")
+    policy_proxies = _text(policy, "policy", "trusted_proxy_cidrs")
+    if shared_path is not None and policy_proxies is not None:
+        raise DeploymentError("trusted proxy addresses belong in shared backend configuration")
+    trusted_proxies = trusted_proxies or policy_proxies
     if trusted_proxies is not None:
         if testing:
             raise DeploymentError("testing profiles must not configure trusted proxies")
@@ -809,7 +815,12 @@ def load_deployment_profile(
     config = Config(values)
     # Validate through the existing loaders so profile and env share one schema.
     try:
-        load_fest_settings(config)
+        fest_settings = load_fest_settings(config)
+        if not testing and fest_settings.public_base_url is not None:
+            url = urlsplit(fest_settings.public_base_url)
+            hostname = (url.hostname or "").rstrip(".").lower()
+            if not hostname or hostname.endswith(".invalid") or url.username or url.password:
+                raise DeploymentError("public_url must specify a usable HTTPS hostname")
         load_festival_id(config)
         load_api_settings(config)
         load_logging_settings(config)
@@ -861,7 +872,7 @@ def require_firebase_verifier() -> None:
 
 
 def _doctor_checks(
-    profile_path: Path, environ: Mapping[str, str]
+    profile_path: Path, environ: Mapping[str, str], *, config_only: bool = False
 ) -> list[tuple[str, bool, str]]:
     checks: list[tuple[str, bool, str]] = []
     try:
@@ -891,7 +902,7 @@ def _doctor_checks(
     except ConfigError as error:
         checks.append(("secrets", False, str(error)))
 
-    if profile.environment != ENVIRONMENT_TESTING:
+    if profile.provenance == PROVENANCE_REAL:
         try:
             require_firebase_verifier()
             checks.append(("firebase-verifier", True, "available"))
@@ -909,6 +920,9 @@ def _doctor_checks(
                 ),
             )
         )
+
+    if config_only:
+        return checks
 
     database_exists = profile.database_path.is_file()
     checks.append(
@@ -987,10 +1001,11 @@ def run_doctor(
     profile_path: str | Path,
     *,
     environ: Mapping[str, str] | None = None,
+    config_only: bool = False,
 ) -> int:
     """Run read-only sanitized checks; return 0 only when none failed."""
     source = os.environ if environ is None else environ
-    checks = _doctor_checks(Path(profile_path), source)
+    checks = _doctor_checks(Path(profile_path), source, config_only=config_only)
     passed = sum(1 for _, ok, _ in checks if ok)
     failed = len(checks) - passed
     print(f"doctor: {passed} passed, {failed} failed")
@@ -1015,8 +1030,8 @@ def init_deployment(
 ) -> list[Path]:
     """Scaffold a new deployed environment without overwriting."""
     base = Path(root).resolve()
-    if environment not in (ENVIRONMENT_PRODUCTION, ENVIRONMENT_STAGING):
-        raise DeploymentError("deployment-init requires staging or production")
+    if environment not in ENVIRONMENTS:
+        raise DeploymentError("deployment-init requires testing or production")
     if not _EDITION_ID.fullmatch(edition_id):
         raise DeploymentError(
             "--id must be a lowercase identifier of 1-64 characters"
@@ -1029,10 +1044,10 @@ def init_deployment(
         raise DeploymentError(
             "refusing to overwrite an existing deployment directory"
         )
+    shared = base / "shared"
     created: list[Path] = []
     for directory in (
-        base / "shared" / "firebase",
-        deployment / "firebase",
+        shared / "firebase",
         deployment / "data",
         deployment / "backups",
         deployment / "logs",
@@ -1041,23 +1056,13 @@ def init_deployment(
         directory.mkdir(parents=True, exist_ok=True)
         created.append(directory)
 
-    profile_text = f"""# ASEC deployment profile for edition {edition_id}.
-# Fill in real public configuration values; secrets belong in secrets.env.
-[festival]
-id = "{edition_id}"
-name = "{edition_id}"
-environment = "{environment}"
-timezone = "Asia/Kolkata"
-allowed_email_domain = "example.edu.in"
-
-[backend]
+    shared_profile = shared / "providers.toml"
+    if not shared_profile.exists():
+        _write_new_file(shared_profile, """[backend]
 host = "127.0.0.1"
-port = {8766 if environment == ENVIRONMENT_STAGING else 8765}
+port = 8765
 # public_url = "https://asec.example.edu"
-
-[database]
-path = "data/asec.db"
-backup_directory = "backups"
+trusted_proxy_cidrs = "127.0.0.1/32"
 
 [firebase]
 project_id = ""
@@ -1066,28 +1071,45 @@ client_config = "firebase/google-services.json"
 service_account = "firebase/service-account.json"
 
 [discord]
-enabled = false
+client_id = ""
+public_key = ""
+""")
+        created.append(shared_profile)
+    shared_secrets = shared / SECRETS_FILENAME
+    if not shared_secrets.exists():
+        _write_new_file(
+            shared_secrets,
+            "# DISCORD_BOT_TOKEN=\n# DISCORD_CLIENT_SECRET=\n",
+            private=True,
+        )
+        created.append(shared_secrets)
+
+    profile_path = deployment / PROFILE_FILENAME
+    _write_new_file(profile_path, f"""[festival]
+id = "{edition_id}"
+name = "{edition_id}"
+environment = "{environment}"
+shared_config = "../../shared/providers.toml"
+timezone = "Asia/Kolkata"
+allowed_email_domain = "example.edu.in"
+
+[database]
+path = "data/asec.db"
+backup_directory = "backups"
+
+[discord]
+# guild_id = "123456789012345678"
 
 [modules]
-ai = false
-notifications = "fcm"
-dev_login = false
 
 [logging]
 directory = "logs"
 level = "INFO"
-"""
-    profile_path = deployment / PROFILE_FILENAME
-    _write_new_file(profile_path, profile_text)
+""")
     created.append(profile_path)
-    hmac_key = secrets.token_hex(32)
-    secrets_text = (
-        "# ASEC deployment secrets. Keep this file private (mode 600).\n"
-        f"{API_RATE_LIMIT_HMAC_KEY}={hmac_key}\n"
-        "# DISCORD_BOT_TOKEN=\n"
-        "# DISCORD_CLIENT_SECRET=\n"
-    )
     secrets_path = deployment / SECRETS_FILENAME
-    _write_new_file(secrets_path, secrets_text, private=True)
+    _write_new_file(
+        secrets_path, f"{API_RATE_LIMIT_HMAC_KEY}={secrets.token_hex(32)}\n", private=True
+    )
     created.append(secrets_path)
     return created

@@ -1,106 +1,54 @@
 # Android release build and signing
 
-| Build | Gradle task | Package and installed label | Signing |
-|---|---|---|---|
-| Synthetic | assembleSyntheticDebug | com.asec.app.debug · ASEC Synthetic | Repository debug key |
-| Staging | assembleStagingRelease | com.asec.app.staging · ASEC Staging | Persistent staging key |
-| Production | assembleProductionRelease | com.asec.app · ASEC | Existing production key |
+Testing and Production install the same signed `com.asec.app` release APK. Gradle builds a bundled release with the existing production key. The synthetic debug variant is available internally for developer testing.
 
-Synthetic uses Metro and ADB reverse for the loopback sandbox. Staging and production embed a JavaScript bundle and use HTTPS. The packages can coexist. Production updates retain the previous signing identity and require an appropriate version code.
+## Build
 
-## Build on Windows
-
-Use Node 24, Java 17, the repository wrapper's Gradle 9.4.1, Android SDK platform 37, build-tools 37.0.0, NDK 27.1.12297006, and the committed package lock. Android targets API 36 and supports API 24 or newer. From the checkout, run the following in PowerShell.
+Use Node 24, Java 17, the repository Gradle wrapper, SDK platform and build-tools 37, and NDK 27.1.12297006. Install dependencies with the committed lockfile.
 
 ```powershell
 Set-Location D:\ASEC
 npm --prefix app ci
-if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
-$asec = '.\deploy\windows\Invoke-Asec.ps1'
-& $asec -Environment testing -Action Build -ShortPath -Offline -Abi arm64-v8a
-& $asec -Environment staging -Action Build -ShortPath -Offline -CompileOnly
-& $asec -Environment production -Action Build -ShortPath -Offline
+.\deploy\windows\Invoke-Asec.ps1 -Environment Testing -Action Build -ShortPath
 ```
 
-Use -Offline when the Gradle distribution and dependencies are already cached. The wrapper creates a fresh Android export before starting Gradle and removes its temporary drive alias in a finally block. Release builds default to armeabi-v7a, arm64-v8a, x86 and x86_64. Remove the explicit ABI override to build synthetic for all four.
-
-The wrapper copies successful outputs to the selected profile's artifacts directory. The campus build uses asec-staging.apk. The compile-only build uses asec-staging-compile-only.apk, a reserved .invalid HTTPS URL, and no Firebase configuration. It verifies release compilation with the staging signer. Build again without -CompileOnly after staging Firebase and HTTPS are configured.
-
-Production Android compilation uses public HTTPS, Firebase and OAuth settings plus local signing. The backend service-account JSON and database readiness are checked by the backend's doctor and startup commands. They are separate prerequisites for operating the compiled app.
+Use `-Offline` when dependencies are cached. The wrapper creates a fresh public client export and verifies the package, version, manifest, certificate and bundled JavaScript before copying the result to `D:\ASEC-Local\artifacts\asec-release.apk`. It prints the SHA-256 checksum. Firebase server credentials and the live backend are independent of the release build. Use the APK from an already verified build unless the embedded client settings or Android code changed.
 
 ## Signing and versioning
 
-The production build compares the signer to the existing production certificate and to the Android OAuth registration in google-services.json. It reads the four asecReleaseStoreFile, asecReleaseStorePassword, asecReleaseKeyAlias and asecReleaseKeyPassword properties from Gradle's user properties file or their existing ASEC_RELEASE_* environment overrides. Keep the keystore outside the repository.
+The wrapper’s Gradle build compares the SHA-256 fingerprint against the existing production certificate and checks that the SHA-1 matches the Firebase Android OAuth client. Keep the keystore external and use the current `asecReleaseStoreFile`, `asecReleaseStorePassword`, `asecReleaseKeyAlias`, and `asecReleaseKeyPassword` in the Gradle user properties file, or their existing `ASEC_RELEASE_*` overrides. Keep encrypted backups under owner control.
 
-Staging reads signing.properties beside its deployment.toml. Its keys are storeFile, storePassword, keyAlias and keyPassword. The persistent local keystore is D:\ASEC-Local\deployments\asec-staging\asec-staging.p12. A verified local backup of both files is under D:\ASEC-Local\private-backups\asec-staging-signing. The staging build rejects the production certificate.
+If the signing key is lost, users must uninstall and reinstall to move to an APK signed with a replacement. For an installation without an existing key, `keytool -genkeypair` prompts for passwords because none are passed on the command line. ASEC already has a signing identity. This release keeps it.
 
-Keep encrypted signing backups under owner control. **If the signing key is lost, users must uninstall and reinstall to move to an APK signed by a replacement key.** If an owner starts a new deployment without a key, keytool -genkeypair prompts for passwords because none are passed on the command line. Preserve both existing ASEC keys.
+Set the release version in `app/android/release-version.properties`. Build code 3 supersedes the locally verified code 2, so a handset already using code 2 can update to the new artifact with the same certificate.
 
-Set versionName and versionCode in app/android/release-version.properties. For a distributed update, increment the release version code before building and record the package, signer and checksum.
+## Independent verification
 
-## Verify and install
+Run `apksigner verify --print-certs`, `aapt2 dump badging`, and `aapt2 dump xmltree <apk> --file AndroidManifest.xml` with the installed SDK tools. Confirm `com.asec.app`, the intended version code, the pinned certificate, `usesCleartextTraffic=false`, and absence of the debuggable flag and `CALL_PHONE`. Check `assets/index.android.bundle` is present and use `Get-FileHash -Algorithm SHA256 -LiteralPath <apk>` after transferring the file. Record provider and phone acceptance separately in the [owner workflow](OWNER_GUIDE.md).
 
-Choose the APK from the environment's artifacts folder. Discover the installed SDK build-tools rather than assuming a path exists.
+## Production release freeze
 
-```powershell
-$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:ANDROID_SDK_ROOT }
-$tools = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory |
-    Where-Object { Test-Path (Join-Path $_.FullName 'apksigner.bat') } |
-    Sort-Object { [version]$_.Name } -Descending |
-    Select-Object -First 1 -ExpandProperty FullName
-$apk = 'D:\ASEC-Local\deployments\fest2027\artifacts\asec-production.apk'
-& (Join-Path $tools 'apksigner.bat') verify --print-certs $apk
-if ($LASTEXITCODE -ne 0) { throw 'APK signature verification failed.' }
-& (Join-Path $tools 'aapt2.exe') dump badging $apk
-if ($LASTEXITCODE -ne 0) { throw 'APK metadata verification failed.' }
-& (Join-Path $tools 'aapt2.exe') dump xmltree $apk --file AndroidManifest.xml
-if ($LASTEXITCODE -ne 0) { throw 'APK manifest verification failed.' }
-Get-FileHash -Algorithm SHA256 -LiteralPath $apk
-```
-
-For release builds check that debuggable and the debug network overlay are absent, cleartext is false, and assets/index.android.bundle is present. All variants must omit CALL_PHONE. Scan ZIP entry names and contents for known backend credentials, signing material and private JSON before distributing an artifact. On a phone verify the installed label, package coexistence, and native dialer behavior. Test Google sign-in and notifications against the corresponding working deployment.
-
-## Local build verification
-
-The December 27 build produced version 1.0, code 2 for all three packages. APK signatures, manifests, native architectures and scans for known local credentials passed. Both release APKs contain the JavaScript bundle. The synthetic APK targets arm64-v8a. Both release APKs include armeabi-v7a, arm64-v8a, x86 and x86_64.
-
-| APK in the selected profile's artifacts directory | SHA-256 |
-|---|---|
-| asec-testing.apk | `8983f9f186cd7e56973f4f57a0cc53f15d0dbf8507cd287a4373110a8e0dc64d` |
-| asec-staging-compile-only.apk | `4de1469665f08752caa129db6c72e143f556c2c76bc1b5e8634245b09a89ea69` |
-| asec-production.apk | `318d3f5e84f04b1a6503fdeb66c4a1b401a8d825f162b020b239b654718e8d7c` |
-
-Physical-device and live-provider acceptance are pending. Production backend validation requires its server-side Firebase credential and database selection. Campus staging requires its own HTTPS host and registered Firebase project.
-
-## Distribution notes
-
-Give volunteers only the verified APK through an owner-approved private distribution channel. Tell them the release name and code. A later update must be signed by the same keystore; otherwise Android requires uninstall/reinstall and uninstalling removes app-local state. Keep the previous APK and the owner’s secure key backup until the new version has been checked on a phone. No store listing or automated publishing is configured by this repository.
-
-## Release-freeze checklist
-
-This is an owner-run checklist, not evidence that release is ready. Record UTC date, responsible person and redacted evidence for every row. Any `PENDING` or `FAIL` blocks freeze sign-off.
+The owner runs these checks and records the UTC date, responsible person and redacted evidence. Mark each row PASS, FAIL or PENDING. Freeze approval requires a recorded PASS on every applicable check.
 
 | Check | Status | Date (UTC) | Responsible person | Evidence |
 |---|---|---|---|---|
-| Owner-signed APK passes `apksigner verify --print-certs`; package, version name, version code, certificate fingerprint, release manifest with `usesCleartextTraffic=false`, and APK SHA-256 are recorded. | PENDING | | | |
-| A second Android phone completes the dry run using the same APK; recompute/confirm its SHA-256 and record phone model/Android version and smoke-test result. | PENDING | | | |
-| Disposable synthetic backup/restore drill completes with all database-using processes stopped, restore to a new path and service verification. Never restore over the live database. | PENDING | | | |
-| Production hostname, HTTPS certificate and external `https://<production-hostname>/readyz` check are verified. | PENDING | | | |
-| Firebase and Discord credentials remain untouched during preparation. Never read, print, or copy credential values into this record. | PENDING | | | |
-| API compatibility is confirmed: backend changes are additive; existing response field names, types and meanings remain; app tolerates unknown additional fields. | PENDING | | | |
-| Backend full suite, Linux `systemd-analyze verify`, deployed Caddy check and full-history secret scan have recorded outcomes. | PENDING | | | |
-| Owner has filled actual event, API/database, delivery and release primary/backup contacts and recorded who to call. | PENDING | | | |
+| Verify the owner-signed APK with `apksigner verify --print-certs`. Record package, version name, version code, signer, manifest cleartext setting and SHA-256. | PENDING | | | |
+| A second Android phone completes the dry run using the same APK. Record the checksum and phone smoke-test result. | PENDING | | | |
+| Verify a disposable backup restore to a new path with all database-using processes stopped. Never restore over the live database. | PENDING | | | |
+| Verify the Production hostname, HTTPS certificate and external `/readyz`. | PENDING | | | |
+| Confirm the existing Firebase and Discord credentials are valid and restricted to authorized operators. Record the provider checks with credential values redacted. | PENDING | | | |
+| Verify that backend changes are additive. Confirm that API field names, types and meanings are preserved and the client tolerates unknown additional fields. | PENDING | | | |
+| Record the backend suite, Android checks, service manager and deployed proxy verification, and secret scan results. | PENDING | | | |
+| Record the actual event, API/database, delivery and release contacts so the operators know who to call. | PENDING | | | |
 
-Freeze production code, schema, configuration and dependency changes before the event readiness review and throughout the event window. Only the event lead may approve an emergency exception, with reason, tested backup, rollback owner and verification plan recorded. Release decision stays `PENDING` until all applicable checks pass. This checklist does not itself perform any phone, backup, host, credential or secret-scan verification.
+The owner must fill the contact names and call channels in an access-controlled copy.
 
-### Contacts and evidence
-
-The owner must fill these fields with actual contacts; no names or numbers are prefilled. Keep completed contact details in the approved access-controlled location.
-
-| Responsibility | Primary contact name | Primary phone / call channel | Backup contact name | Backup phone / call channel |
+| Responsibility | Primary contact name | Primary call channel | Backup contact name | Backup call channel |
 |---|---|---|---|---|
-| Event lead / freeze authority | | | | |
+| Event lead and freeze authority | | | | |
 | API and database operator | | | | |
-| Worker and delivery operator | | | | |
+| Notification delivery operator | | | | |
 | Release owner | | | | |
 | Communications contact | | | | |
+
+Freeze Production code, schema, configuration and dependencies before the event readiness review. An emergency exception requires event lead approval and a reason, tested backup, rollback owner, and verification plan.

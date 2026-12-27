@@ -1,67 +1,28 @@
-# Example values only. Run deployment-init for a new edition or test-setup for testing.
+# Mode settings. Paths are relative to this deployment.toml.
 [festival]
-# Required. Stable database edition identifier and human-facing festival name.
-id = "example-2027"
-name = "Example Festival 2027"
-# Required. One of production, staging, or testing.
-environment = "production"
-# Required. IANA time zone name for alert and operation timestamps (for example Asia/Kolkata).
+id = "testing"
+name = "Example Festival Testing"
+environment = "testing"
+shared_config = "../../shared/providers.toml"
 timezone = "Asia/Kolkata"
-# Required. Accepted Google account domain.
 allowed_email_domain = "example.edu.in"
 
-[backend]
-# Optional. Local bind address and TCP port. Defaults are shown.
-# A separate optional staging profile may use 8766. Set its proxy upstream to the same port.
-host = "127.0.0.1"
-port = 8765
-# Required for staging and production. Public HTTPS API address.
-public_url = "https://asec.example.edu"
-# Optional. Explicit permission to bind beyond loopback. Prohibited in testing.
-# allow_non_loopback = false
-
 [database]
-# Both required. Database and backup paths relative to this profile.
 path = "data/asec.db"
 backup_directory = "backups"
 
+[discord]
+# Use the private Testing guild here and the actual guild in Production.
+guild_id = "123456789012345678"
+
 [logging]
-# Both optional. Internal log directory (asec.log) and minimum severity.
 directory = "logs"
 level = "INFO"
 
-[firebase]
-# All four required in staging and production. Omit the section for testing.
-# Project for ID-token verification and FCM. Web OAuth client for Google Sign-In.
-project_id = "synthetic-asec-project"
-google_web_client_id = "1234567890-synthetic-web.apps.googleusercontent.com"
-# Keep the public client file and protected server file scoped to the edition.
-client_config = "firebase/google-services.json"
-service_account = "firebase/service-account.json"
-
-[discord]
-# Optional and disabled by default. If enabled, supply all three IDs/keys below
-# and both Discord credentials in secrets.env. Omit Discord from testing.
-enabled = false
-# guild_id = "123456789012345678"
-# client_id = "123456789012345679"
-# public_key = "" # Public interaction verification key from the Developer Portal.
-
 [modules]
-# Optional. Defaults to fcm in deployed environments and simulated in testing.
-notifications = "fcm"
-# Optional. Defaults to false. Can be enabled only in testing.
-dev_login = false
-# Optional. Must remain false in managed profiles.
-ai = false
 
 [policy]
-# Optional. Set only to actual proxy source CIDRs. Prohibited in testing.
-trusted_proxy_cidrs = "127.0.0.1/32"
-# Optional. End-date retention window, in whole months.
 retention_months = 3
-# Optional. Retention starts from this edition's end date.
 # festival_end_date = "2027-02-01"
-# Optional as a pair. Reviewed notice identifier and UTF-8 notice path.
-# privacy_notice_version = "existing-reviewed-version"
 # privacy_notice_file = "privacy-notice.md"
+# privacy_notice_version = "owner-approved-version"
