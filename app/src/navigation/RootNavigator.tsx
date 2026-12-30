@@ -963,6 +963,7 @@ export function RootNavigator({
                       me={state.me}
                       tasksApi={tasksApi}
                       dashboardApi={dashboardApi}
+                      teamApi={teamApi}
                       getToken={controller.getToken}
                       onCreated={(taskId) =>
                         navigation.replace(tasksApi.createdProgress ? 'WorkCreatedDetail' : 'CreatedTaskDetail', { taskId })

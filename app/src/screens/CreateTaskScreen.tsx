@@ -9,12 +9,14 @@ import {
   CreateTaskRequest,
   HeadSummary,
   Person,
+  TeamMember,
   VerticalSummary,
 } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { RecipientSearch, useRecipientSearch } from '../components/RecipientSearch';
 import { Button } from '../components/Button';
 import { DashboardApi } from '../dashboard/dashboardApi';
+import { TeamApi } from '../teamApi';
 import { TasksApi } from '../tasks/tasksApi';
 
 import { messageForApiError } from './messages';
@@ -24,6 +26,7 @@ export interface CreateTaskScreenProps {
   me: Person;
   tasksApi: TasksApi;
   dashboardApi: DashboardApi;
+  teamApi?: TeamApi;
   getToken: () => Promise<string | null>;
   onCreated: (taskId: number) => void;
 }
@@ -32,6 +35,7 @@ export function CreateTaskScreen({
   me,
   tasksApi,
   dashboardApi,
+  teamApi,
   getToken,
   onCreated,
 }: CreateTaskScreenProps) {
@@ -39,6 +43,9 @@ export function CreateTaskScreen({
   const recipientSearch = useRecipientSearch();
   const { colors } = useTheme();
   const [volunteers, setVolunteers] = useState<Person[]>([]);
+  const [reports, setReports] = useState<{ verticalId: number; members: TeamMember[] } | null>(null);
+  const [reportsError, setReportsError] = useState<string | null>(null);
+  const [reportsRetry, setReportsRetry] = useState(0);
   const [ownAhs, setOwnAhs] = useState<Person[]>([]);
   const [verticalAhs, setVerticalAhs] = useState<AhSummary[]>([]);
   const [verticalHeads, setVerticalHeads] = useState<HeadSummary[]>([]);
@@ -133,18 +140,13 @@ export function CreateTaskScreen({
         if (!token) {
           throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
         }
-        if (isHeadRole) {
-          const response = await dashboardApi.heads(token, responsibleVerticalId);
-          if (!cancelled) {
-            setVerticalAhs([]);
-            setVerticalHeads(response.heads);
-          }
-        } else {
-          const response = await dashboardApi.ahs(token, responsibleVerticalId);
-          if (!cancelled) {
-            setVerticalHeads([]);
-            setVerticalAhs(response.ahs);
-          }
+        const [ahResponse, headResponse] = await Promise.all([
+          dashboardApi.ahs(token, responsibleVerticalId),
+          isHeadRole ? dashboardApi.heads(token, responsibleVerticalId) : null,
+        ]);
+        if (!cancelled) {
+          setVerticalAhs(ahResponse.ahs);
+          setVerticalHeads(headResponse?.heads ?? []);
         }
       } catch (error) {
         if (!cancelled) {
@@ -162,6 +164,35 @@ export function CreateTaskScreen({
       cancelled = true;
     };
   }, [dashboardApi, getToken, me.role, responsibleVerticalId, taskType, ahRetry]);
+
+  const isHead = me.role.trim().toLowerCase() === 'head';
+
+  useEffect(() => {
+    if (!teamApi || isHead || taskType !== 'INTERNAL' || mode !== 'EXPLICIT' || verticalId === null) {
+      return;
+    }
+    let cancelled = false;
+    setReportsError(null);
+    (async () => {
+      try {
+        const token = await getToken();
+        if (!token) throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
+        const result = await teamApi.overview(token, verticalId);
+        if (!cancelled) setReports({ verticalId, members: result.members });
+      } catch (error) {
+        if (!cancelled) setReportsError(messageForApiError(error));
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [getToken, isHead, mode, reportsRetry, taskType, teamApi, verticalId]);
+
+  const useScopedReports = Boolean(teamApi) && !isHead;
+  const internalVolunteers = useScopedReports
+    ? (reports?.verticalId === verticalId ? reports.members : [])
+        .map((person) => ({ id: person.person_id, name: person.name }))
+    : volunteers.filter((person) => verticalId !== null && person.vertical_ids.includes(verticalId));
+  const internalAhs = ownAhs.filter((person) => verticalId !== null && person.vertical_ids.includes(verticalId));
+  const receivingLeaders = [...verticalHeads, ...verticalAhs];
 
   const toggleVolunteer = (id: number) => {
     setSelectedIds((prev) =>
@@ -222,7 +253,7 @@ export function CreateTaskScreen({
       setValidationError(
         isCrossVertical
           ? isHeadRole
-            ? 'Select at least one relevant Head.'
+            ? 'Select at least one receiving Head or AH.'
             : 'Select at least one responsible AH.'
           : isHeadRole
             ? 'Select at least one assignee.'
@@ -308,13 +339,6 @@ export function CreateTaskScreen({
   }
 
   const isCrossVertical = taskType === 'CROSS_VERTICAL';
-  const isHead = me.role.trim().toLowerCase() === 'head';
-  const ownAhOptions = ownAhs.filter(
-    (person) =>
-      verticalId === null ||
-      person.vertical_ids.length === 0 ||
-      person.vertical_ids.includes(verticalId),
-  );
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
@@ -443,13 +467,13 @@ export function CreateTaskScreen({
       {isCrossVertical ? (
         <>
           <Text style={styles.label}>
-            {isHead ? 'Assign to Relevant Heads' : 'Responsible AHs'}
+            {isHead ? 'Assign to Receiving Heads or AHs' : 'Responsible AHs'}
           </Text>
           {ahLoading ? (
             <ActivityIndicator color={colors.neutral} />
           ) : (
             <View style={styles.chipRow}>
-              {(isHead ? verticalHeads : verticalAhs).filter((target) => recipientSearch.matches(target.name)).map((target) => {
+              {receivingLeaders.filter((target) => recipientSearch.matches(target.name)).map((target) => {
                 const selected = selectedIds.includes(target.person_id);
                 return (
                   <Pressable
@@ -470,10 +494,10 @@ export function CreateTaskScreen({
                 );
               })}
               {!ahLoading &&
-              (isHead ? verticalHeads : verticalAhs).length === 0 ? (
+              receivingLeaders.length === 0 ? (
                 <Text style={styles.errorText}>
                   {isHead
-                    ? 'No active Heads in the responsible vertical.'
+                    ? 'No active Heads or AHs in the responsible vertical.'
                     : 'No active AHs in the responsible vertical.'}
                 </Text>
               ) : null}
@@ -487,7 +511,7 @@ export function CreateTaskScreen({
                 onPress={() => setAhRetry((count) => count + 1)}
               >
                 <Text style={styles.retryText}>
-                  {isHead ? 'Retry Head list' : 'Retry AH list'}
+                  {isHead ? 'Retry receiving leaders' : 'Retry AH list'}
                 </Text>
               </Pressable>
             </>
@@ -499,7 +523,7 @@ export function CreateTaskScreen({
             <>
               <Text style={styles.label}>AHs in your vertical</Text>
               <View style={styles.chipRow}>
-                {ownAhOptions.filter((ah) => recipientSearch.matches(ah.name)).map((ah) => {
+                {internalAhs.filter((ah) => recipientSearch.matches(ah.name)).map((ah) => {
                   const selected = selectedIds.includes(ah.id);
                   return (
                     <Pressable
@@ -524,7 +548,15 @@ export function CreateTaskScreen({
           ) : null}
           <Text style={styles.label}>Volunteers</Text>
           <View style={styles.chipRow}>
-            {volunteers.filter((v) => recipientSearch.matches(v.name)).map((v) => {
+            {useScopedReports && reports?.verticalId !== verticalId && !reportsError ? (
+              <ActivityIndicator color={colors.neutral} />
+            ) : null}
+            {useScopedReports && reportsError ? (
+              <Pressable accessibilityRole="button" onPress={() => setReportsRetry((count) => count + 1)}>
+                <Text style={styles.retryText}>{reportsError} Retry volunteer list.</Text>
+              </Pressable>
+            ) : null}
+            {internalVolunteers.filter((v) => recipientSearch.matches(v.name)).map((v) => {
               const selected = selectedIds.includes(v.id);
               return (
                 <Pressable

@@ -13,6 +13,7 @@ pytest.importorskip("fastapi")
 from tests.api_fixtures import (
     ADMIN_ROLL,
     AH_ROLL,
+    HEAD_ROLL,
     NO_DISCORD_ROLL,
     VOLUNTEER2_ROLL,
     VOLUNTEER_ROLL,
@@ -24,6 +25,7 @@ from tests.api_fixtures import (
     seed_world,
 )
 from tests.test_api_approvals import _pending_task
+from tests.test_api_festival_tasks import FC_ID, FC_ROLL, FCO_ID, FCO_ROLL, _global_person
 
 ORIGIN = "https://asec.test"
 PROXY_ORIGIN = "https://browser.asec.test"
@@ -263,6 +265,38 @@ def test_assignment_crosses_platforms(mixed_harness, browser_creates):
     assert created.status == 201
     task_id = created.json()["task"]["id"]
     assert harness.call("GET", f"/tasks/{task_id}", headers=recipient).status == 200
+
+
+@pytest.mark.parametrize("browser", [False, True], ids=["android", "pwa"])
+def test_manual_task_authorization_matrix(mixed_harness, browser):
+    harness = mixed_harness
+    _global_person(harness, FC_ID, "FC", FC_ROLL, "Festival Chief")
+    _global_person(harness, FCO_ID, "FCO", FCO_ROLL, "Festival Coordinator")
+    cases = [
+        # Actor, source, recipient(s), succeeds
+        (ADMIN_ROLL, 1, [4], False),
+        (VOLUNTEER_ROLL, 1, [4], False),
+        (AH_ROLL, 1, [4], True),
+        (AH_ROLL, 1, [2], False),
+        (HEAD_ROLL, 1, [3, 4], True),
+        (HEAD_ROLL, 1, [FCO_ID], False),
+        (FCO_ROLL, 1, [2, 3, 4], True),
+        (FCO_ROLL, 2, [2, 3, 4], False),
+        (FC_ROLL, None, [2, FCO_ID], True),
+        (FC_ROLL, None, [2, 3, 4], False),
+    ]
+    sessions = {roll: credentials(harness, roll, browser) for roll, *_ in cases}
+    for roll, source, recipients, allowed in cases:
+        before = count(harness.database, "task")
+        result = harness.call("POST", "/tasks", headers=sessions[roll], json_body={
+            "source_vertical_id": source,
+            "task_type": "FESTIVAL" if source is None else "INTERNAL",
+            "assignment_mode": "EXPLICIT",
+            "description": "Prepare the synthetic venue",
+            "assignee_person_ids": recipients,
+        })
+        assert result.status == 201 if allowed else result.status in {403, 409, 422}
+        assert count(harness.database, "task") == before + int(allowed)
 
 
 def test_concurrent_mixed_platform_claim_and_approval(mixed_harness):

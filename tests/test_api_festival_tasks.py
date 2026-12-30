@@ -118,6 +118,45 @@ def test_canonical_delegation_retains_each_upstream_assignment(tmp_path: Path) -
     assert {row["recipient_person_id"] for row in receipts} >= {FC_ID, FCO_ID, 2, 3}
 
 
+def test_upstream_can_manage_delegation_with_original_delegator_scope(tmp_path: Path) -> None:
+    harness = _harness(tmp_path)
+    fc = _headers(harness, FC_ROLL)
+    fco = _headers(harness, FCO_ROLL)
+    head = _headers(harness, HEAD_ROLL)
+    admin = _headers(harness, ADMIN_ROLL)
+    created = _create(harness, FC_ROLL, FCO_ID)
+    assert created.status == 201
+    task_id = created.json()["festival_task"]["id"]
+    task_path = f"/tasks/{task_id}"
+    assert harness.call(
+        "POST", f"{task_path}/agreement", headers=fco, json_body={"agreement": "ACCEPTED"}
+    ).status == 200
+    created_delegation = harness.call(
+        "POST", f"{task_path}/delegations", headers=fco, json_body={"recipient_person_ids": [2]}
+    )
+    assert created_delegation.status == 201
+    delegation_id = created_delegation.json()["delegations"][0]["id"]
+    url = f"{task_path}/delegations"
+    for headers, can_manage in [(fc, True), (fco, True), (admin, True), (head, False)]:
+        listed = harness.call("GET", url, headers=headers)
+        assert listed.status == 200
+        assert listed.json()["delegations"][0]["can_manage"] is can_manage
+        result = harness.call("GET", f"{url}/candidates?replace_delegation_id={delegation_id}",
+                              headers=headers)
+        if not can_manage:
+            assert result.status == 403
+            continue
+        assert result.status == 200
+        candidates = {item["person_id"] for item in result.json()["candidates"]}
+        assert HEAD2_ID in candidates
+        assert not {2, FC_ID, FCO_ID, INACTIVE_HEAD_ID} & candidates
+    replaced = harness.call(
+        "POST", f"/delegations/{delegation_id}/reassign",
+        headers=admin, json_body={"recipient_person_id": HEAD2_ID},
+    )
+    assert replaced.status == 200
+
+
 def test_concurrent_delegations_to_the_same_person_commit_once(tmp_path: Path) -> None:
     harness = _harness(tmp_path)
     task_id = make_task(harness.database, creator_id=2)

@@ -231,6 +231,7 @@ class DelegationSummary:
     client_request_id: str | None
     reassigned_from_delegation_id: int | None
     active_child_count: int = 0
+    can_manage: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -1857,7 +1858,7 @@ _DELEGATION_SELECT = (
 )
 
 
-def _delegation_summary(row: sqlite3.Row) -> DelegationSummary:
+def _delegation_summary(row: sqlite3.Row, *, can_manage: bool | None = None) -> DelegationSummary:
     return DelegationSummary(
         id=int(row["id"]),
         task_id=int(row["task_id"]),
@@ -1885,6 +1886,7 @@ def _delegation_summary(row: sqlite3.Row) -> DelegationSummary:
             row["reassigned_from_delegation_id"]
         ),
         active_child_count=int(row["active_child_count"]),
+        can_manage=can_manage,
     )
 
 
@@ -2200,6 +2202,8 @@ def delegation_candidates(
     task_id: int,
     actor_person_id: int,
     source_delegation_id: int | None,
+    *,
+    replace_delegation_id: int | None = None,
 ) -> list[dict[str, object]]:
     """The picker and mutation apply the same live assignment and roster rules."""
     actor = _require_actor(
@@ -2207,8 +2211,21 @@ def delegation_candidates(
     )
     get_task_summary(connection, task_id, viewer_person_id=actor_person_id)
     task = _raw_task_for_delegation(connection, task_id)
-    source = _resolve_delegation_source(connection, task, actor_person_id, source_delegation_id)
-    ancestors = _ancestor_person_ids(connection, task, source)
+    if replace_delegation_id is None:
+        source = _resolve_delegation_source(connection, task, actor_person_id, source_delegation_id)
+        ancestors = _ancestor_person_ids(connection, task, source)
+    else:
+        if source_delegation_id is not None:
+            raise DelegationStateError("AMBIGUOUS_SOURCE")
+        old = _raw_delegation(connection, replace_delegation_id)
+        if old is None or int(old["task_id"]) != task_id:
+            raise DelegationNotFoundError(f"delegation {replace_delegation_id} not found")
+        _require_delegation_upstream(connection, old, task, actor, actor_person_id)
+        if bool(int(old["cancelled"])):
+            raise DelegationStateError("DELEGATION_CANCELLED")
+        if str(old["work_status"]) == "COMPLETED":
+            raise DelegationStateError("COMPLETED_FINAL")
+        actor, source, ancestors = _reassignment_context(connection, task, old)
     candidates = []
     for row in connection.execute(
         "SELECT id, name, role FROM person WHERE active = 1 ORDER BY name, id"
@@ -2676,22 +2693,22 @@ def update_delegation_status(
         )
 
 
-def _require_delegation_upstream(
+def _is_delegation_upstream(
     connection: sqlite3.Connection,
     delegation: sqlite3.Row,
-    task: sqlite3.Row,
+    creator_id: int,
     actor: sqlite3.Row,
     actor_person_id: int,
-) -> None:
+) -> bool:
     if _is_admin(actor):
-        return
+        return True
     if actor_person_id in (
-        int(task["creator_id"]),
+        creator_id,
         int(delegation["original_creator_id"]),
         int(delegation["original_assignee_id"]),
         int(delegation["delegated_by_person_id"]),
     ):
-        return
+        return True
     current_id = delegation["parent_delegation_id"]
     seen: set[int] = set()
     while current_id is not None:
@@ -2703,9 +2720,22 @@ def _require_delegation_upstream(
         if parent is None:
             break
         if int(parent["delegated_by_person_id"]) == actor_person_id:
-            return
+            return True
         current_id = parent["parent_delegation_id"]
-    raise DelegationAuthorizationError(REASON_NOT_DELEGATION_UPSTREAM)
+    return False
+
+
+def _require_delegation_upstream(
+    connection: sqlite3.Connection,
+    delegation: sqlite3.Row,
+    task: sqlite3.Row,
+    actor: sqlite3.Row,
+    actor_person_id: int,
+) -> None:
+    if not _is_delegation_upstream(
+        connection, delegation, int(task["creator_id"]), actor, actor_person_id
+    ):
+        raise DelegationAuthorizationError(REASON_NOT_DELEGATION_UPSTREAM)
 
 
 def _cancel_delegation_row(
@@ -2939,6 +2969,40 @@ def cancel_delegation(
         )
 
 
+def _reassignment_context(
+    connection: sqlite3.Connection,
+    task: sqlite3.Row,
+    old: sqlite3.Row,
+) -> tuple[sqlite3.Row, sqlite3.Row | None, set[int]]:
+    """Use the original delegator and assignment scope for replacements."""
+    delegator_id = int(old["delegated_by_person_id"])
+    delegator = connection.execute(
+        "SELECT id, role, active FROM person WHERE id = ?",
+        (delegator_id,),
+    ).fetchone()
+    if delegator is None or int(delegator["active"]) != 1:
+        raise DelegationStateError(REASON_RECIPIENT_INACTIVE)
+    delegator_role = str(delegator["role"]).strip().casefold()
+    if delegator_role not in DELEGATOR_ROLES:
+        raise DelegationStateError(REASON_RECIPIENT_NOT_ALLOWED)
+    parent_row = (
+        _raw_delegation(connection, int(old["parent_delegation_id"]))
+        if old["parent_delegation_id"] is not None
+        else None
+    )
+    source = parent_row if parent_row is not None else connection.execute(
+        "SELECT * FROM task_assignee WHERE id = ?", (int(old["root_assignment_id"]),)
+    ).fetchone()
+    if source is None or source["cancelled"] or source["agreement"] != "ACCEPTED":
+        raise DelegationStateError("SOURCE_NOT_ACCEPTED")
+    if source["work_status"] == "COMPLETED":
+        raise DelegationStateError("SOURCE_COMPLETED")
+    ancestors = _ancestor_person_ids(connection, task, parent_row)
+    ancestors.add(int(old["delegated_to_person_id"]))
+    ancestors.add(int(old["delegated_by_person_id"]))
+    return delegator, parent_row, ancestors
+
+
 def reassign_delegation(
     connection: sqlite3.Connection,
     delegation_id: int,
@@ -3005,31 +3069,9 @@ def reassign_delegation(
                         _load_delegation(connection, int(existing[0]["id"]))
                     )
             _raw_task_for_delegation(connection, int(old["task_id"]))
-            delegator_id = int(old["delegated_by_person_id"])
-            delegator = connection.execute(
-                "SELECT id, role, active FROM person WHERE id = ?",
-                (delegator_id,),
-            ).fetchone()
-            if delegator is None or int(delegator["active"]) != 1:
-                raise DelegationStateError(REASON_RECIPIENT_INACTIVE)
-            delegator_role = str(delegator["role"]).strip().casefold()
-            if delegator_role not in DELEGATOR_ROLES:
-                raise DelegationStateError(REASON_RECIPIENT_NOT_ALLOWED)
-            parent_row = (
-                _raw_delegation(connection, int(old["parent_delegation_id"]))
-                if old["parent_delegation_id"] is not None
-                else None
-            )
-            source = parent_row if parent_row is not None else connection.execute(
-                "SELECT * FROM task_assignee WHERE id = ?", (int(old["root_assignment_id"]),)
-            ).fetchone()
-            if source is None or source["cancelled"] or source["agreement"] != "ACCEPTED":
-                raise DelegationStateError("SOURCE_NOT_ACCEPTED")
-            if source["work_status"] == "COMPLETED":
-                raise DelegationStateError("SOURCE_COMPLETED")
-            ancestors = _ancestor_person_ids(connection, task, parent_row)
-            ancestors.add(int(old["delegated_to_person_id"]))
-            ancestors.add(int(old["delegated_by_person_id"]))
+            delegator, parent_row, ancestors = _reassignment_context(connection, task, old)
+            delegator_id = int(delegator["id"])
+            delegator_role = _role(delegator).casefold()
             if recipient_id in ancestors:
                 raise DelegationStateError(REASON_DELEGATION_CYCLE)
             _check_delegation_target(
@@ -3174,7 +3216,20 @@ def list_task_delegations(
             f" {_DELEGATION_SELECT} WHERE d.id IN (SELECT id FROM visible) ORDER BY d.id",
             (task_id, viewer_person_id, viewer_person_id),
         ).fetchall()
-    return tuple(_delegation_summary(row) for row in rows)
+    return tuple(
+        _delegation_summary(
+            row,
+            can_manage=(
+                (_is_admin(actor) or _role(actor).casefold() in DELEGATOR_ROLES)
+                and not bool(int(row["cancelled"]))
+                and str(row["work_status"]) != "COMPLETED"
+                and _is_delegation_upstream(
+                    connection, row, task.creator_id, actor, viewer_person_id
+                )
+            ),
+        )
+        for row in rows
+    )
 
 
 def list_my_delegations(

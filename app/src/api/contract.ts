@@ -302,6 +302,7 @@ export interface TaskDelegation {
   work_status: string;
   cancelled: boolean;
   active_child_count: number;
+  can_manage?: boolean;
 }
 
 export interface TasksResponse {

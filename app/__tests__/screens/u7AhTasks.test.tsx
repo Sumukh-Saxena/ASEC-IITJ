@@ -71,7 +71,7 @@ function makeAhDashboard(
     review_queue: [],
     created_tasks: [makeProgress()],
     volunteers: [
-      makePerson({ id: 7, name: 'Volunteer One' }),
+      makePerson({ id: 7, name: 'Volunteer One', vertical_ids: [1, 2] }),
       makePerson({ id: 9, name: 'Volunteer Three' }),
     ],
     approvals: [],

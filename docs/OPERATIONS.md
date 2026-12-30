@@ -108,6 +108,16 @@ try {
 
 Run `db-status` again, start delivery, and verify readiness, sign-in and notification delivery for the selected edition. Keep the old profile and data available for comparison until the operator verifies the recovered service.
 
+## Refresh the Testing Discord command
+
+From the checked-out release, run the guild registration against the managed Testing profile.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.register_discord_commands --profile D:\ASEC-Local\deployments\testing\deployment.toml
+```
+
+The Testing guild should show `description`, `assignees`, `people`, `vertical` and `source_vertical` in that order. `vertical` selects the receiving vertical. Multi-vertical AHs and Heads choose `source_vertical` from their own memberships. FCOs use `vertical` only, and FCs provide explicit assignees with neither vertical set.
+
 ## Troubleshooting
 
 | Symptom | First checks |

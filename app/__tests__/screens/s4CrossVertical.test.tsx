@@ -25,7 +25,7 @@ const VOLUNTEER: Person = {
   id: 7,
   name: 'Volunteer One',
   role: 'Volunteer',
-  vertical_ids: [2],
+  vertical_ids: [1, 2],
 };
 
 function task(overrides: Partial<TaskItem> = {}): TaskItem {
@@ -223,7 +223,30 @@ describe('S4 cross-vertical task creation', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('lets a Head create a cross-vertical task assigned only to relevant Heads without showing other vertical AHs', async () => {
+  it('uses direct reports of the selected source for a multi-vertical AH', async () => {
+    const overview = jest.fn(async (_token: string, verticalId?: number) => ({
+      members: verticalId === 1
+        ? [{ person_id: 7, name: 'First source volunteer', role: 'Volunteer' }]
+        : [{ person_id: 8, name: 'Second source volunteer', role: 'Volunteer' }],
+    }));
+    await render(
+      <CreateTaskScreen
+        me={{ ...AH, vertical_ids: [1, 2] }}
+        tasksApi={{} as TasksApi}
+        dashboardApi={makeDashboard()}
+        teamApi={{ overview, members: jest.fn(), tasks: jest.fn() }}
+        getToken={async () => 'token'}
+        onCreated={jest.fn()}
+      />,
+    );
+    await waitFor(() => expect(screen.getByText('First source volunteer')).toBeTruthy());
+    await fireEvent.press(screen.getByTestId('vertical-chip-2'));
+    await waitFor(() => expect(screen.getByText('Second source volunteer')).toBeTruthy());
+    expect(screen.queryByText('First source volunteer')).toBeNull();
+    expect(overview).toHaveBeenCalledWith('token', 2);
+  });
+
+  it('lets a Head create a cross-vertical task assigned to receiving Heads and AHs', async () => {
     const head = jest.fn(async () => ({
       review_queue: [],
       tasks: [],
@@ -255,13 +278,14 @@ describe('S4 cross-vertical task creation', () => {
     await waitFor(() => expect(screen.getByText('Volunteer One')).toBeTruthy());
     await fireEvent.press(screen.getByText('Another vertical'));
     await fireEvent.press(screen.getByTestId('responsible-vertical-1'));
-    await waitFor(() => expect(screen.getByText('Assign to Relevant Heads')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Assign to Receiving Heads or AHs')).toBeTruthy());
     await waitFor(() => expect(screen.getByText('Head Two')).toBeTruthy());
-    expect(screen.queryByText('AH Two')).toBeNull();
+    expect(screen.getByText('AH Two')).toBeTruthy();
     expect(screen.queryByText('Responsible AHs')).toBeNull();
-    expect(dashboardApi.ahs).not.toHaveBeenCalled();
+    expect(dashboardApi.ahs).toHaveBeenCalledWith('token', 1);
 
     await fireEvent.press(screen.getByText('Head Two'));
+    await fireEvent.press(screen.getByText('AH Two'));
     await fireEvent.changeText(screen.getByTestId('create-task-description'), 'Prepare the stage');
     await fireEvent.press(screen.getByTestId('create-task-submit'));
 
@@ -273,7 +297,7 @@ describe('S4 cross-vertical task creation', () => {
         task_type: 'CROSS_VERTICAL',
         responsible_vertical_id: 1,
         assignment_mode: 'EXPLICIT',
-        assignee_person_ids: [22],
+        assignee_person_ids: [12, 22],
       }),
       expect.any(String),
     );
@@ -333,7 +357,7 @@ describe('S4 cross-vertical task creation', () => {
     await fireEvent.changeText(screen.getByTestId('create-task-description'), 'Prepare the stage');
     await fireEvent.press(screen.getByTestId('create-task-submit'));
 
-    expect(screen.getByText('Select at least one relevant Head.')).toBeTruthy();
+    expect(screen.getByText('Select at least one receiving Head or AH.')).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
   });
 

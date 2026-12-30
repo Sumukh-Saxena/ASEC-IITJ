@@ -2372,12 +2372,17 @@ def list_delegation_candidates(
     request: Request,
     person: PersonDep,
     source_delegation_id: int | None = Query(default=None, ge=1),
+    replace_delegation_id: int | None = Query(default=None, ge=1),
 ) -> dict[str, object]:
     with _request_state(request) as state:
-        _authorize(state.connection, person, "TASK_DELEGATION_CANDIDATES", task_id)
+        if replace_delegation_id is None:
+            _authorize(state.connection, person, "TASK_DELEGATION_CANDIDATES", task_id)
+        else:
+            _authorize(state.connection, person, "DELEGATION_REASSIGN", replace_delegation_id)
         _, payload = _execute(lambda: (200, {
             "candidates": task_service.delegation_candidates(
-                state.connection, task_id, person.person_id, source_delegation_id
+                state.connection, task_id, person.person_id, source_delegation_id,
+                replace_delegation_id=replace_delegation_id,
             ),
         }))
         return payload

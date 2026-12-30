@@ -4200,6 +4200,23 @@
               ],
               "title": "Source Delegation Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "replace_delegation_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Replace Delegation Id"
+            }
           }
         ],
         "responses": {

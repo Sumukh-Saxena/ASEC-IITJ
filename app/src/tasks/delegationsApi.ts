@@ -11,7 +11,7 @@ export type DelegationChange =
 
 export interface DelegationsApi {
   list(token: string, taskId: number): Promise<TaskDelegation[]>;
-  candidates(token: string, taskId: number, parentId?: number): Promise<DelegationCandidate[]>;
+  candidates(token: string, taskId: number, parentId?: number, replaceId?: number): Promise<DelegationCandidate[]>;
   create(token: string, taskId: number, recipients: number[], key: string, parentId?: number): Promise<void>;
   change(token: string, id: number, change: DelegationChange, key: string): Promise<void>;
 }
@@ -22,7 +22,8 @@ function isDelegation(item: unknown): item is TaskDelegation {
     isNullableNumber(item.parent_delegation_id) && isNumber(item.delegated_by_person_id) &&
     isNumber(item.delegated_to_person_id) && isString(item.delegated_by_name) &&
     isString(item.delegated_to_name) && isString(item.agreement) && isString(item.work_status) &&
-    isBoolean(item.cancelled) && isNumber(item.active_child_count);
+    isBoolean(item.cancelled) && isNumber(item.active_child_count) &&
+    (item.can_manage === undefined || isBoolean(item.can_manage));
 }
 
 export class HttpDelegationsApi implements DelegationsApi {
@@ -37,8 +38,10 @@ export class HttpDelegationsApi implements DelegationsApi {
     return result.delegations;
   }
 
-  async candidates(token: string, taskId: number, parentId?: number): Promise<DelegationCandidate[]> {
-    const query = parentId ? `?source_delegation_id=${parentId}` : '';
+  async candidates(token: string, taskId: number, parentId?: number, replaceId?: number): Promise<DelegationCandidate[]> {
+    let query = '';
+    if (replaceId !== undefined) query = `?replace_delegation_id=${replaceId}`;
+    else if (parentId !== undefined) query = `?source_delegation_id=${parentId}`;
     const endpoint = {
       ...ENDPOINTS.taskDelegationCandidates, path: `/tasks/${taskId}/delegations/candidates${query}`,
     } as Endpoint;

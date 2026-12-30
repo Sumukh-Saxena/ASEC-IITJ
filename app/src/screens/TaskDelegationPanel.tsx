@@ -86,7 +86,7 @@ export function TaskDelegationPanel({ task, me, api, getToken, onCompletionBlock
     setBusy(true);
     setError(null);
     try {
-      setCandidates(await api.candidates(await requireToken(), task.id, next.parentId));
+      setCandidates(await api.candidates(await requireToken(), task.id, next.parentId, next.replaceId));
       setSelected([]);
       setPicker(next);
     } catch (caught) {
@@ -105,7 +105,7 @@ export function TaskDelegationPanel({ task, me, api, getToken, onCompletionBlock
       {items.length > 0 ? <Text style={styles.heading}>Delegated work</Text> : null}
       {items.map((item) => {
         const mine = item.delegated_to_person_id === me.id;
-        const sent = item.delegated_by_person_id === me.id;
+        const canManage = item.can_manage ?? item.delegated_by_person_id === me.id;
         const active = live && !item.cancelled && item.work_status !== 'COMPLETED';
         const accepted = item.agreement === 'ACCEPTED';
         return (
@@ -129,9 +129,9 @@ export function TaskDelegationPanel({ task, me, api, getToken, onCompletionBlock
                 {item.active_child_count > 0 ? <Text>Downstream work is still open.</Text> : null}
               </View>
             ) : null}
-            {active && sent ? (
+            {active && canManage ? (
               <View style={styles.buttons}>
-                <Button label="Reassign delegation" variant="secondary" disabled={busy} onPress={() => openPicker({ parentId: item.parent_delegation_id ?? undefined, replaceId: item.id })} />
+                <Button label="Reassign delegation" variant="secondary" disabled={busy} onPress={() => openPicker({ replaceId: item.id })} />
                 {item.agreement !== 'DENIED' ? <Button label="Cancel delegation" variant="secondary" disabled={busy} onPress={() => { setCancelId(item.id); setReason(''); }} /> : null}
                 {cancelId === item.id ? (
                   <>

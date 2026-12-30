@@ -851,7 +851,29 @@ def _validate_eligibility(
     if ptype != "TASK":
         return
     pool_vertical = draft.responsible_vertical_id or source_vertical_id
-    if draft.task_type == "FESTIVAL":
+    for assignee in draft.assignees:
+        if assignee.person_id is not None:
+            validate_task_assignee(
+                connection,
+                assignee.person_id,
+                sender_role=sender_role,
+                task_type=draft.task_type,
+                pool_vertical=pool_vertical,
+                sender_person_id=sender_person_id,
+            )
+
+
+def validate_task_assignee(
+    connection: sqlite3.Connection,
+    person_id: int,
+    *,
+    sender_role: str,
+    task_type: str | None,
+    pool_vertical: int | None,
+    sender_person_id: int | None,
+) -> None:
+    """Validate one roster recipient for task writes and adapter feedback."""
+    if task_type == "FESTIVAL":
         allowed_roles = (
             frozenset({"head", "fco"})
             if sender_role == "FC"
@@ -861,7 +883,7 @@ def _validate_eligibility(
         allowed_roles = frozenset({"head", "fco"})
     elif sender_role == "FCO":
         allowed_roles = frozenset({"head", "ah", "volunteer"})
-    elif draft.task_type == "CROSS_VERTICAL":
+    elif task_type == "CROSS_VERTICAL":
         allowed_roles = (
             frozenset({"head", "ah"})
             if sender_role == "Head"
@@ -871,54 +893,51 @@ def _validate_eligibility(
         allowed_roles = frozenset({"volunteer"})
     else:
         allowed_roles = frozenset({"volunteer", "ah"})
-    for assignee in draft.assignees:
-        if assignee.person_id is None:
-            continue
-        person = _person_row(connection, assignee.person_id)
-        if person is None or int(person["active"]) != 1:
+    person = _person_row(connection, person_id)
+    if person is None or int(person["active"]) != 1:
+        raise AcceptanceBlockedError(
+            "ASSIGNEE_NOT_ELIGIBLE",
+            (f"person {person_id} is not an active roster person",),
+        )
+    if sender_role in ("FC", "FCO"):
+        if sender_person_id is not None and person_id == sender_person_id:
             raise AcceptanceBlockedError(
                 "ASSIGNEE_NOT_ELIGIBLE",
-                (f"person {assignee.person_id} is not an active roster person",),
+                (f"person {person_id} cannot assign themselves",),
             )
-        if sender_role in ("FC", "FCO"):
-            if sender_person_id is not None and assignee.person_id == sender_person_id:
-                raise AcceptanceBlockedError(
-                    "ASSIGNEE_NOT_ELIGIBLE",
-                    (f"person {assignee.person_id} cannot assign themselves",),
-                )
-        if _normalized(person["role"]) not in allowed_roles:
+    if _normalized(person["role"]) not in allowed_roles:
+        raise AcceptanceBlockedError(
+            "ASSIGNEE_NOT_ELIGIBLE",
+            (f"person {person_id} role is not in the {sender_role} pool",),
+        )
+    if task_type == "FESTIVAL":
+        return
+    if pool_vertical is None or not _person_is_in_vertical(
+        connection, person_id, pool_vertical
+    ):
+        raise AcceptanceBlockedError(
+            "ASSIGNEE_NOT_ELIGIBLE",
+            (f"person {person_id} is not in vertical {pool_vertical}",),
+        )
+    if sender_role == "AH" and task_type != "CROSS_VERTICAL":
+        if sender_person_id is None:
             raise AcceptanceBlockedError(
                 "ASSIGNEE_NOT_ELIGIBLE",
-                (f"person {assignee.person_id} role is not in the {sender_role} pool",),
+                (f"person {person_id} has no reporting manager context",),
             )
-        if draft.task_type == "FESTIVAL":
-            continue
-        if pool_vertical is None or not _person_is_in_vertical(
-            connection, assignee.person_id, pool_vertical
-        ):
+        direct = connection.execute(
+            "SELECT 1 FROM person_vertical WHERE person_id = ?"
+            " AND vertical_id = ? AND reports_to = ?",
+            (person_id, pool_vertical, sender_person_id),
+        ).fetchone()
+        if direct is None:
             raise AcceptanceBlockedError(
                 "ASSIGNEE_NOT_ELIGIBLE",
-                (f"person {assignee.person_id} is not in vertical {pool_vertical}",),
+                (
+                    f"person {person_id} is not a direct volunteer"
+                    " report of the creating AH",
+                ),
             )
-        if sender_role == "AH" and draft.task_type != "CROSS_VERTICAL":
-            if sender_person_id is None:
-                raise AcceptanceBlockedError(
-                    "ASSIGNEE_NOT_ELIGIBLE",
-                    (f"person {assignee.person_id} has no reporting manager context",),
-                )
-            direct = connection.execute(
-                "SELECT 1 FROM person_vertical WHERE person_id = ?"
-                " AND vertical_id = ? AND reports_to = ?",
-                (assignee.person_id, pool_vertical, sender_person_id),
-            ).fetchone()
-            if direct is None:
-                raise AcceptanceBlockedError(
-                    "ASSIGNEE_NOT_ELIGIBLE",
-                    (
-                        f"person {assignee.person_id} is not a direct volunteer"
-                        " report of the creating AH",
-                    ),
-                )
 
 
 # ---------------------------------------------------------------------------

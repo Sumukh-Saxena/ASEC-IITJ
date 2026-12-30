@@ -862,13 +862,13 @@ _OPERATION_LIST: tuple[Operation, ...] = (
     ),
     _role_operation(
         "DELEGATION_CANCEL",
-        "the delegator or Admin cancels a delegation and its descendants",
+        "an authorized upstream actor or Admin cancels a delegation and its descendants",
         SUBJECT_TASK,
         frozenset({"Admin", "FC", "FCO", "Head", "AH"}),
     ),
     _role_operation(
         "DELEGATION_REASSIGN",
-        "the delegator or Admin reassigns a delegation to another eligible person",
+        "an authorized upstream actor or Admin reassigns within the original delegation scope",
         SUBJECT_TASK,
         frozenset({"Admin", "FC", "FCO", "Head", "AH"}),
     ),

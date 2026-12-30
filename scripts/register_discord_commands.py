@@ -39,16 +39,21 @@ def _load_vertical_choices(db_path: str) -> list[dict[str, str]]:
 
 
 def build_command_payload(choices: list[dict[str, str]]) -> dict[str, object]:
-    """Options in exact OD-F-6 order: description, assignees, people, vertical."""
+    """Build the ordered options specified by OD-F-6."""
     vertical_option: dict[str, object] = {
         "name": "vertical",
-        "description": "Target vertical (required if you have several or are FCO)",
+        "description": "Receiving vertical (required for FCO; defaults to source for AH and Head)",
         "type": 3,
         "required": False,
     }
     if choices:
         vertical_option["choices"] = choices
 
+    source_option = {
+        **vertical_option,
+        "name": "source_vertical",
+        "description": "Your source vertical (required for AH or Head with multiple memberships)",
+    }
     return {
         "name": "task",
         "description": "Create an ASEC task",
@@ -61,7 +66,7 @@ def build_command_payload(choices: list[dict[str, str]]) -> dict[str, object]:
             },
             {
                 "name": "assignees",
-                "description": "Comma-separated @mentions (blank = open task)",
+                "description": "Comma-separated @mentions for FC or cross-vertical tasks",
                 "type": 3,
                 "required": False,
             },
@@ -73,6 +78,7 @@ def build_command_payload(choices: list[dict[str, str]]) -> dict[str, object]:
                 "min_value": 1,
             },
             vertical_option,
+            source_option,
         ],
     }
 

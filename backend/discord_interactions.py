@@ -1,16 +1,4 @@
-"""Discord ``/task`` slash command handler (Slice 8; OD-F-6, EIR-06).
-
-* Verifies Ed25519 signature against ``DISCORD_PUBLIC_KEY`` using ``cryptography``.
-* Handles PING (type 1) -> PONG (type 1).
-* Ephemeral/private responses (``flags = 64``), capped at 2000 chars.
-* Idempotent on ``interaction_id`` via ``discord_interaction``.
-* Restricts to ``DISCORD_GUILD_ID`` and active AH / Head / FCO callers
-  (FC is deliberately not added to the slash command).
-* Options in order: ``description`` (required), ``assignees`` (optional single
-  comma-separated string of ``<@id>`` / ``<@!id>`` user mentions, duplicates
-  ignored), ``people`` (optional int; blank = unlimited; rejected when
-  ``assignees`` is given), ``vertical`` (required if caller has several or is FCO).
-"""
+"""Discord guild command handling (OD-F-6, EIR-06)."""
 
 from __future__ import annotations
 
@@ -104,7 +92,7 @@ def handle_interaction(
                     return parsed
 
         reply = _dispatch_command(
-            connection, payload=payload, configured_guild_id=configured_guild_id
+            connection, payload=payload, configured_guild_id=configured_guild_id, now=now
         )
         if interaction_id:
             connection.execute(
@@ -116,11 +104,23 @@ def handle_interaction(
     return reply
 
 
+def _resolve_vertical(connection: sqlite3.Connection, value: object) -> int | None:
+    text = str(value).strip()
+    if text.isascii() and text.isdigit():
+        row = connection.execute("SELECT id FROM vertical WHERE id = ?", (text,)).fetchone()
+    else:
+        row = connection.execute(
+            "SELECT id FROM vertical WHERE lower(name) = lower(?)", (text,)
+        ).fetchone()
+    return int(row["id"]) if row is not None else None
+
+
 def _dispatch_command(
     connection: sqlite3.Connection,
     *,
     payload: Mapping[str, Any],
     configured_guild_id: str | None,
+    now: str,
 ) -> dict[str, Any]:
     if not configured_guild_id or str(payload.get("guild_id") or "") != configured_guild_id:
         return _ephemeral_reply("This command is only allowed in the configured festival server.")
@@ -146,8 +146,8 @@ def _dispatch_command(
 
     caller_id = int(caller["id"])
     caller_role = str(caller["role"]).strip()
-    if caller_role not in ("AH", "Head", "FCO"):
-        return _ephemeral_reply("Only AH, Head, and FCO can use /task.")
+    if caller_role.casefold() not in review.MANUAL_TASK_ROLES:
+        return _ephemeral_reply("Only AH, Head, FCO, and FC can use /task.")
 
     options = _extract_options(data)
     description = str(options.get("description") or "").strip()
@@ -158,59 +158,60 @@ def _dispatch_command(
     assignees_text = raw_assignees.strip() if isinstance(raw_assignees, str) else ""
     raw_people = options.get("people")
     raw_vertical = options.get("vertical")
+    raw_source = options.get("source_vertical")
 
     if assignees_text and raw_people is not None:
         return _ephemeral_reply(
             f"Do not specify both assignees and people.\nDescription: {description}"
         )
 
-    # Resolve target vertical.
-    caller_verticals = [
-        int(row["vertical_id"])
-        for row in connection.execute(
-            "SELECT vertical_id FROM person_vertical"
-            " WHERE person_id = ? ORDER BY vertical_id",
-            (caller_id,),
-        ).fetchall()
-    ]
+    source_vertical_id: int | None = None
     target_vertical_id: int | None = None
-    if raw_vertical is not None and str(raw_vertical).strip() != "":
-        vert_text = str(raw_vertical).strip()
-        if vert_text.isdigit():
-            row = connection.execute(
-                "SELECT id FROM vertical WHERE id = ?", (int(vert_text),)
-            ).fetchone()
+    if caller_role == "FC":
+        if raw_vertical is not None or raw_source is not None:
+            return _ephemeral_reply("FC festival tasks do not take a vertical.")
+        if not assignees_text or raw_people is not None:
+            return _ephemeral_reply("FC festival tasks require explicit assignees.")
+        task_type = "FESTIVAL"
+    else:
+        if raw_vertical is not None:
+            target_vertical_id = _resolve_vertical(connection, raw_vertical)
+            if target_vertical_id is None:
+                return _ephemeral_reply(
+                    f"Invalid vertical.\nDescription: {description}"
+                )
+        if caller_role == "FCO":
+            if raw_source is not None or target_vertical_id is None:
+                return _ephemeral_reply(
+                    "FCO must select vertical and leave source_vertical blank."
+                    f"\nDescription: {description}"
+                )
+            source_vertical_id = target_vertical_id
         else:
-            row = connection.execute(
-                "SELECT id FROM vertical WHERE lower(name) = lower(?)", (vert_text,)
-            ).fetchone()
-        if row is None:
-            return _ephemeral_reply(
-                f"Invalid vertical: {vert_text}.\nDescription: {description}"
-            )
-        target_vertical_id = int(row["id"])
-    elif caller_role == "FCO":
-        return _ephemeral_reply(
-            f"vertical is required for FCO.\nDescription: {description}"
-        )
-    elif len(caller_verticals) == 1:
-        target_vertical_id = caller_verticals[0]
-    else:
-        return _ephemeral_reply(
-            "vertical is required because you belong to multiple verticals."
-            f"\nDescription: {description}"
-        )
-
-    # Determine source_vertical_id and task_type.
-    if caller_role == "FCO":
-        source_vertical_id = target_vertical_id
-        task_type = "INTERNAL"
-    elif target_vertical_id in caller_verticals:
-        source_vertical_id = target_vertical_id
-        task_type = "INTERNAL"
-    else:
-        source_vertical_id = caller_verticals[0]
-        task_type = "CROSS_VERTICAL"
+            caller_verticals = {
+                int(row["vertical_id"])
+                for row in connection.execute(
+                    "SELECT vertical_id FROM person_vertical WHERE person_id = ?",
+                    (caller_id,),
+                )
+            }
+            if raw_source is not None:
+                source_vertical_id = _resolve_vertical(connection, raw_source)
+                if source_vertical_id not in caller_verticals:
+                    return _ephemeral_reply(
+                        "source_vertical must be one of your roster verticals."
+                        f"\nDescription: {description}"
+                    )
+            elif len(caller_verticals) == 1:
+                (source_vertical_id,) = caller_verticals
+            else:
+                return _ephemeral_reply(
+                    "Select a source_vertical from your roster memberships."
+                    f"\nDescription: {description}"
+                )
+            if target_vertical_id is None:
+                target_vertical_id = source_vertical_id
+        task_type = "INTERNAL" if source_vertical_id == target_vertical_id else "CROSS_VERTICAL"
 
     # Parse assignees string (strict mention-only, duplicates ignored).
     invalid_items: list[str] = []
@@ -225,7 +226,7 @@ def _dispatch_command(
                 continue
             mentioned_discord_id = match.group(1)
             person_row = connection.execute(
-                "SELECT id, role, active FROM person WHERE discord_user_id = ?",
+                "SELECT id, active FROM person WHERE discord_user_id = ?",
                 (mentioned_discord_id,),
             ).fetchone()
             if person_row is None or int(person_row["active"]) != 1:
@@ -237,38 +238,16 @@ def _dispatch_command(
             if pid in seen_ids:
                 continue
             seen_ids.add(pid)
-            member_check = connection.execute(
-                "SELECT 1 FROM person_vertical WHERE person_id = ? AND vertical_id = ?",
-                (pid, target_vertical_id),
-            ).fetchone()
-            prole = str(person_row["role"]).strip().casefold()
-            in_target = member_check is not None
-            eligible = False
-            if caller_role == "FCO":
-                # FCO assigns across all verticals, never FC/FCO/Admin/self.
-                eligible = (
-                    pid != caller_id
-                    and prole in ("head", "ah", "volunteer")
+            try:
+                review.validate_task_assignee(
+                    connection,
+                    pid,
+                    sender_role=caller_role,
+                    task_type=task_type,
+                    pool_vertical=target_vertical_id,
+                    sender_person_id=caller_id,
                 )
-            elif caller_role == "Head":
-                if task_type == "CROSS_VERTICAL":
-                    # Retained cross-vertical pool: leaders of the receiving
-                    # vertical only.
-                    eligible = in_target and prole in ("head", "ah")
-                else:
-                    eligible = in_target and prole in ("ah", "volunteer")
-            else:  # AH
-                if task_type == "CROSS_VERTICAL":
-                    eligible = in_target and prole == "ah"
-                elif in_target and pid != caller_id and prole == "volunteer":
-                    direct = connection.execute(
-                        "SELECT 1 FROM person_vertical"
-                        " WHERE person_id = ? AND vertical_id = ?"
-                        " AND reports_to = ?",
-                        (pid, target_vertical_id, caller_id),
-                    ).fetchone()
-                    eligible = direct is not None
-            if not eligible:
+            except review.AcceptanceBlockedError:
                 invalid_items.append(f"{token} (ineligible for this task/vertical)")
                 continue
             assignee_ids.append(pid)
@@ -313,6 +292,7 @@ def _dispatch_command(
             people_needed=people_needed,
             people_needed_unlimited=unlimited,
             responsible_vertical_id=target_vertical_id,
+            now=now,
         )
     except review.ReviewError as error:
         return _ephemeral_reply(

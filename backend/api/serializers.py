@@ -174,6 +174,7 @@ def delegation_payload(delegation: DelegationSummary) -> dict[str, object]:
         "client_request_id": delegation.client_request_id,
         "reassigned_from_delegation_id": delegation.reassigned_from_delegation_id,
         "active_child_count": delegation.active_child_count,
+        **({"can_manage": delegation.can_manage} if delegation.can_manage is not None else {}),
     }
 
 
