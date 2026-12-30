@@ -1,5 +1,8 @@
+import { useThemedStyles, useTheme } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { Button } from '../components/Button';
 import {
   isRetryableApiError,
@@ -20,10 +23,12 @@ export function ScreenState({
   error,
   onRetry,
 }: ScreenStateProps) {
+  const styles = useThemedStyles(createStyles);
+  const { colors } = useTheme();
   if (status === 'loading') {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#111827" />
+        <ActivityIndicator size="large" color={colors.textPrimary} />
         <Text style={styles.message}>{LOADING_MESSAGE}</Text>
       </View>
     );
@@ -46,23 +51,23 @@ export function ScreenState({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes }: ThemeSchema) => StyleSheet.create({
   center: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
+    padding: spacing["5xl"],
   },
   message: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#4b5563',
+    marginTop: spacing.xl,
+    fontSize: fontSizes.lg,
+    color: colors.textMuted,
     textAlign: 'center',
   },
   errorText: {
-    fontSize: 16,
-    color: '#b91c1c',
+    fontSize: fontSizes.lg,
+    color: colors.destructive,
     textAlign: 'center',
-    marginBottom: 16,
+    marginBottom: spacing["3xl"],
   },
 });

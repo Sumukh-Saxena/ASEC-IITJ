@@ -1,7 +1,10 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { Button } from '../components/Button';
-import { spacing } from '../theme/tokens';
+
 import { NETWORK_MESSAGE } from './messages';
 
 export interface RestoreErrorScreenProps {
@@ -18,6 +21,7 @@ export function RestoreErrorScreen({
   onRetry,
   onSignOut,
 }: RestoreErrorScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [busy, setBusy] = useState(false);
 
   const retry = async () => {
@@ -47,23 +51,23 @@ export function RestoreErrorScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, fontWeights }: ThemeSchema) => StyleSheet.create({
   screen: {
     flex: 1,
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#ffffff',
+    padding: spacing["5xl"],
+    backgroundColor: colors.surface,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 12,
+    fontSize: fontSizes["5xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xl,
   },
   body: {
-    fontSize: 16,
-    color: '#374151',
-    marginBottom: 24,
+    fontSize: fontSizes.lg,
+    color: colors.textSecondary,
+    marginBottom: spacing["5xl"],
   },
   signOutButton: {
     marginTop: spacing.md,

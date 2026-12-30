@@ -1,19 +1,15 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Person } from '../api/contract';
 import { Button } from '../components/Button';
 import { PushController } from '../push/pushController';
 import { usePushState } from '../push/usePushState';
 import { getRoleHomeConfig, HomeActionKey } from '../roles/roleConfig';
-import { spacing } from '../theme/tokens';
+
 import { PUSH_EXPLANATION_MESSAGE, pushStatusLabel } from './messages';
 
 export interface HomeScreenProps {
@@ -80,6 +76,7 @@ export function HomeScreen({
   onOpenConnectDiscord,
   onOpenFcoCreateTask,
 }: HomeScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const pushState = usePushState(push);
   const [busy, setBusy] = useState(false);
   const roleConfig = getRoleHomeConfig(me.role);
@@ -272,10 +269,10 @@ export function HomeScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, fontWeights }: ThemeSchema) => StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   flex: {
     flex: 1,
@@ -283,77 +280,77 @@ const styles = StyleSheet.create({
   screen: {
     flexGrow: 1,
     justifyContent: 'center',
-    padding: 24,
-    paddingBottom: 40,
-    backgroundColor: '#ffffff',
+    padding: spacing["5xl"],
+    paddingBottom: spacing["7xl"],
+    backgroundColor: colors.surface,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 8,
+    fontSize: fontSizes["6xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing.md,
   },
   name: {
-    fontSize: 18,
-    color: '#374151',
-    marginBottom: 24,
+    fontSize: fontSizes["2xl"],
+    color: colors.textSecondary,
+    marginBottom: spacing["5xl"],
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#6b7280',
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.semibold,
+    color: colors.textSubtle,
     textTransform: 'uppercase',
-    marginTop: 12,
+    marginTop: spacing.xl,
   },
   value: {
-    fontSize: 20,
-    color: '#111827',
-    marginTop: 2,
+    fontSize: fontSizes["3xl"],
+    color: colors.textPrimary,
+    marginTop: spacing.xs,
   },
   note: {
-    marginTop: 16,
-    fontSize: 14,
-    color: '#4b5563',
+    marginTop: spacing["3xl"],
+    fontSize: fontSizes.md,
+    color: colors.textMuted,
   },
   actions: {
-    marginTop: 20,
-    gap: 10,
+    marginTop: spacing["4xl"],
+    gap: spacing.lg,
   },
   group: {
     marginTop: spacing.xl,
   },
   groupTitle: {
     marginTop: spacing.xl,
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#6b7280',
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.bold,
+    color: colors.textSubtle,
     textTransform: 'uppercase',
   },
   signOutButton: {
     marginTop: spacing['5xl'],
   },
   discordWarning: {
-    backgroundColor: '#fef3c7',
-    borderRadius: 8,
-    padding: 12,
-    marginVertical: 12,
+    backgroundColor: colors.warningLight,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    marginVertical: spacing.xl,
   },
   discordWarningText: {
-    color: '#92400e',
-    fontSize: 13,
-    marginBottom: 8,
+    color: colors.warning,
+    fontSize: fontSizes.sm,
+    marginBottom: spacing.md,
   },
   fcoTaskButton: {
-    marginBottom: 12,
+    marginBottom: spacing.xl,
   },
   pushLine: {
-    marginTop: 16,
-    fontSize: 13,
-    color: '#4b5563',
+    marginTop: spacing["3xl"],
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
   },
   pushHint: {
-    marginTop: 4,
-    fontSize: 12,
-    color: '#6b7280',
+    marginTop: spacing.xs,
+    fontSize: fontSizes.xs,
+    color: colors.textSubtle,
   },
 });

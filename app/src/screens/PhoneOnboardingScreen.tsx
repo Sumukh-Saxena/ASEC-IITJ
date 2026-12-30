@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import { Button } from '../components/Button';
 import { ApiError } from '../api/errors';
 import { messageForApiError } from './messages';
@@ -17,6 +20,7 @@ export function PhoneOnboardingScreen({
   savePhone,
   defaultCountryCode = '+91',
 }: PhoneOnboardingScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [phone, setPhone] = useState(defaultCountryCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,19 +81,19 @@ export function PhoneOnboardingScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#ffffff' },
-  title: { fontSize: 24, fontWeight: '700', color: '#111827', marginBottom: 12 },
-  body: { fontSize: 15, color: '#374151', marginBottom: 16 },
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', padding: spacing["5xl"], backgroundColor: colors.surface },
+  title: { fontSize: fontSizes["5xl"], fontWeight: fontWeights.bold, color: colors.textPrimary, marginBottom: spacing.xl },
+  body: { fontSize: fontSizes.base, color: colors.textSecondary, marginBottom: spacing["3xl"] },
   input: {
-    borderWidth: 1,
-    borderColor: '#9ca3af',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 18,
-    color: '#111827',
-    marginBottom: 12,
+    borderWidth: borders.standard,
+    borderColor: colors.borderStrong,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+    fontSize: fontSizes["2xl"],
+    color: colors.textPrimary,
+    marginBottom: spacing.xl,
   },
-  error: { color: '#b91c1c', fontSize: 14, marginBottom: 12 },
+  error: { color: colors.destructive, fontSize: fontSizes.md, marginBottom: spacing.xl },
 });

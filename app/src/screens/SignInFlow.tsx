@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { Button } from '../components/Button';
 import { ApiError } from '../api/errors';
 import {
@@ -43,6 +46,7 @@ export function SignInFlow({
   signInWithGoogle,
   getGoogleIdToken,
 }: SignInFlowProps) {
+  const styles = useThemedStyles(createStyles);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -85,27 +89,27 @@ export function SignInFlow({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, fontWeights }: ThemeSchema) => StyleSheet.create({
   screen: {
     flex: 1,
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#ffffff',
+    padding: spacing["5xl"],
+    backgroundColor: colors.surface,
   },
   title: {
-    fontSize: 26,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 12,
+    fontSize: fontSizes["6xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xl,
   },
   body: {
-    fontSize: 16,
-    color: '#374151',
-    marginBottom: 20,
+    fontSize: fontSizes.lg,
+    color: colors.textSecondary,
+    marginBottom: spacing["4xl"],
   },
   error: {
-    color: '#b91c1c',
-    fontSize: 14,
-    marginBottom: 12,
+    color: colors.destructive,
+    fontSize: fontSizes.md,
+    marginBottom: spacing.xl,
   },
 });

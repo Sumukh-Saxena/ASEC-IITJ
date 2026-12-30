@@ -1,12 +1,9 @@
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text } from '../theme/controls';
+import { useTheme, useThemedStyles } from '../theme/ThemeProvider';
 import { StatusKind, statusTone } from '../theme/status';
-import {
-  fontSizes,
-  fontWeights,
-  radii,
-  spacing,
-} from '../theme/tokens';
+import { ThemeSchema } from '../theme/tokens';
 
 export interface StatusChipProps {
   kind: StatusKind;
@@ -15,13 +12,14 @@ export interface StatusChipProps {
 
 /** Small shared status chip using the token-based status palette. */
 export function StatusChip({ kind, testID }: StatusChipProps) {
-  const tone = statusTone(kind);
+  const tone = statusTone(kind, useTheme());
+  const styles = useThemedStyles(createStyles);
   return (
     <Text
       testID={testID}
       style={[
         styles.chip,
-        { color: tone.color, backgroundColor: tone.backgroundColor },
+        { color: tone.color, backgroundColor: tone.backgroundColor, borderColor: tone.color },
       ]}
     >
       {tone.label}
@@ -29,12 +27,13 @@ export function StatusChip({ kind, testID }: StatusChipProps) {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ fontSizes, fontWeights, radii, spacing, components, borders }: ThemeSchema) => StyleSheet.create({
   chip: {
     alignSelf: 'flex-start',
     fontSize: fontSizes.xs,
     fontWeight: fontWeights.bold,
     borderRadius: radii.md,
+    borderWidth: components.badge === 'outline' ? borders.standard : 0,
     paddingHorizontal: spacing.md,
     paddingVertical: 2,
     overflow: 'hidden',

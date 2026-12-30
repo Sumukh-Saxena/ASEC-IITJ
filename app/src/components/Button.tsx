@@ -5,19 +5,12 @@ import {
   PressableProps,
   StyleProp,
   StyleSheet,
-  Text,
   TextStyle,
   ViewStyle,
 } from 'react-native';
-import {
-  colors,
-  fontSizes,
-  fontWeights,
-  minTouchTarget,
-  opacity,
-  radii,
-  spacing,
-} from '../theme/tokens';
+import { Text } from '../theme/controls';
+import { useTheme, useThemedStyles } from '../theme/ThemeProvider';
+import { minTouchTarget, resolveTheme, ThemeSchema } from '../theme/tokens';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'destructive';
 
@@ -31,41 +24,36 @@ export interface ButtonProps
   textStyle?: StyleProp<TextStyle>;
 }
 
-const VARIANT_PALETTE: Record<
-  ButtonVariant,
-  { backgroundColor: string; color: string; indicator: string }
-> = {
+const variantPalette = ({ colors }: ThemeSchema) => ({
   primary: {
     backgroundColor: colors.primary,
-    color: colors.textInverse,
-    indicator: colors.textInverse,
+    color: colors.onPrimary,
   },
   secondary: {
     backgroundColor: colors.secondary,
     color: colors.textPrimary,
-    indicator: colors.textPrimary,
   },
   destructive: {
     backgroundColor: colors.destructive,
-    color: colors.textInverse,
-    indicator: colors.textInverse,
+    color: colors.onDanger,
   },
-};
+});
 
 export function resolveButtonStyle(
   variant: ButtonVariant,
   state: { pressed?: boolean; disabled?: boolean } = {},
+  theme = resolveTheme('asec-classic'),
 ): ViewStyle {
-  const palette = VARIANT_PALETTE[variant];
+  const palette = variantPalette(theme)[variant];
   if (state.disabled) {
     return {
       backgroundColor: palette.backgroundColor,
-      opacity: opacity.disabled,
+      opacity: theme.opacity.disabled,
     };
   }
   return {
     backgroundColor: palette.backgroundColor,
-    ...(state.pressed ? { opacity: opacity.pressed } : {}),
+    ...(state.pressed ? { opacity: theme.opacity.pressed } : {}),
   };
 }
 
@@ -85,8 +73,10 @@ export function Button({
   accessibilityState,
   ...rest
 }: ButtonProps) {
+  const theme = useTheme();
+  const styles = useThemedStyles(createStyles);
   const isDisabled = disabled || loading;
-  const palette = VARIANT_PALETTE[variant];
+  const palette = variantPalette(theme)[variant];
 
   return (
     <Pressable
@@ -101,14 +91,14 @@ export function Button({
       disabled={isDisabled}
       style={({ pressed }) => [
         styles.base,
-        resolveButtonStyle(variant, { pressed, disabled: isDisabled }),
+        resolveButtonStyle(variant, { pressed, disabled: isDisabled }, theme),
         style,
       ]}
     >
       {loading ? (
         <ActivityIndicator
           testID={rest.testID ? `${rest.testID}-loading` : undefined}
-          color={palette.indicator}
+          color={palette.color}
         />
       ) : (
         <Text style={[styles.label, { color: palette.color }, textStyle]}>
@@ -119,17 +109,21 @@ export function Button({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ radii, spacing, fontSizes, fontWeights, typography, components, colors, borders }: ThemeSchema) => StyleSheet.create({
   base: {
     minHeight: minTouchTarget,
     borderRadius: radii.md,
-    paddingVertical: spacing.xl,
+    borderTopRightRadius: radii.topRight,
+    borderWidth: components.button === 'outlined' ? borders.standard : 0,
+    borderColor: colors.border,
+    paddingVertical: spacing.md,
     paddingHorizontal: spacing['3xl'],
     alignItems: 'center',
     justifyContent: 'center',
   },
   label: {
     fontSize: fontSizes.lg,
+    lineHeight: fontSizes.lg * typography.lineHeightRatio,
     fontWeight: fontWeights.semibold,
     textAlign: 'center',
   },

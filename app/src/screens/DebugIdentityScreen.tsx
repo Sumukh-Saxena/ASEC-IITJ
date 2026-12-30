@@ -1,5 +1,8 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import type { SyntheticIdentity } from '../config';
 import { Button } from '../components/Button';
 
@@ -10,6 +13,7 @@ interface Props {
 }
 
 export function DebugIdentityScreen({ identities, festivalName, signIn }: Props) {
+  const styles = useThemedStyles(createStyles);
   const [secret, setSecret] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,10 +77,10 @@ export function DebugIdentityScreen({ identities, festivalName, signIn }: Props)
   );
 }
 
-const styles = StyleSheet.create({
-  content: { padding: 24, gap: 12 },
-  title: { fontSize: 22, fontWeight: '700' },
-  input: { borderWidth: 1, borderColor: '#64748b', borderRadius: 8, padding: 12 },
-  group: { gap: 8 },
-  heading: { fontSize: 16, fontWeight: '600' },
+const createStyles = ({ colors, radii, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  content: { padding: spacing["5xl"], gap: spacing.xl },
+  title: { fontSize: fontSizes["4xl"], fontWeight: fontWeights.bold },
+  input: { borderWidth: borders.standard, borderColor: colors.textSubtle, borderRadius: radii.md, padding: spacing.xl },
+  group: { gap: spacing.md },
+  heading: { fontFamily: fontFamily(typography.display), fontSize: fontSizes.lg, fontWeight: fontWeights.semibold },
 });

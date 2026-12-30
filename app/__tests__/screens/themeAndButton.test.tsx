@@ -42,7 +42,7 @@ describe('Batch 1 design tokens', () => {
     );
     expect(opacity.disabled).toBeLessThan(1);
     expect(opacity.pressed).toBeLessThan(1);
-    expect(minTouchTarget).toBe(44);
+    expect(minTouchTarget).toBe(48);
   });
 });
 
@@ -52,7 +52,7 @@ describe('Batch 1 shared Button', () => {
     ['secondary', colors.secondary, colors.textPrimary],
     ['destructive', colors.destructive, colors.textInverse],
   ] as const)(
-    'renders the %s variant from tokens with a 44pt minimum target',
+    'renders the %s variant from tokens with a 48dp minimum target',
     async (variant, backgroundColor, textColor) => {
       const onPress = jest.fn();
       await render(

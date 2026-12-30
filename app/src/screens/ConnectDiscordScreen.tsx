@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { Button } from '../components/Button';
 import { messageForApiError } from './messages';
 
@@ -17,6 +20,7 @@ export function ConnectDiscordScreen({
   startDiscordLink,
   onSkip,
 }: ConnectDiscordScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,17 +68,17 @@ export function ConnectDiscordScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#ffffff' },
-  title: { fontSize: 24, fontWeight: '700', color: '#111827', marginBottom: 12 },
+const createStyles = ({ colors, radii, spacing, fontSizes, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { flex: 1, justifyContent: 'center', padding: spacing["5xl"], backgroundColor: colors.surface },
+  title: { fontSize: fontSizes["5xl"], fontWeight: fontWeights.bold, color: colors.textPrimary, marginBottom: spacing.xl },
   warning: {
-    fontSize: 14,
-    color: '#92400e',
-    backgroundColor: '#fef3c7',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 20,
+    fontSize: fontSizes.md,
+    color: colors.warning,
+    backgroundColor: colors.warningLight,
+    padding: spacing.xl,
+    borderRadius: radii.md,
+    marginBottom: spacing["4xl"],
   },
-  error: { color: '#b91c1c', fontSize: 14, marginBottom: 12 },
-  skip: { marginTop: 12 },
+  error: { color: colors.destructive, fontSize: fontSizes.md, marginBottom: spacing.xl },
+  skip: { marginTop: spacing.xl },
 });

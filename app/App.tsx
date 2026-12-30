@@ -24,6 +24,7 @@ import {
 import { HttpPushApi } from './src/push/pushApi';
 import { PushController } from './src/push/pushController';
 import { KeychainSecureStorage } from './src/session/keychainSecureStorage';
+import { ThemeProvider } from './src/theme/ThemeProvider';
 import { SessionStore } from './src/session/sessionStore';
 import { HttpTeamApi, TeamApi } from './src/teamApi';
 import { FestivalApi, HttpFestivalApi } from './src/festival/festivalApi';
@@ -156,24 +157,26 @@ export default function App({
 
   return (
     <SafeAreaProvider>
-      {__DEV__ && ANDROID_CONFIG.testing && state.status !== 'signedOut' &&
-      state.status !== 'loading' ? (
-        <Button label="Switch synthetic identity" onPress={app.controller.signOut} />
-      ) : null}
-      <RootNavigator
-        key={__DEV__ && ANDROID_CONFIG.testing
-          ? state.status === 'signedIn' ? `sandbox-${state.me.id}` : 'sandbox-signed-out'
-          : 'asec'}
-        controller={app.controller}
-        state={state}
-        push={app.push}
-        notificationsApi={app.notificationsApi}
-        tasksApi={app.tasksApi}
-        dashboardApi={app.dashboardApi}
-        teamApi={app.teamApi}
-        festivalApi={app.festivalApi}
-        coordinationApi={app.coordinationApi}
-      />
+      <ThemeProvider>
+        {__DEV__ && ANDROID_CONFIG.testing && state.status !== 'signedOut' &&
+        state.status !== 'loading' ? (
+          <Button label="Switch synthetic identity" onPress={app.controller.signOut} />
+        ) : null}
+        <RootNavigator
+          key={__DEV__ && ANDROID_CONFIG.testing
+            ? state.status === 'signedIn' ? `sandbox-${state.me.id}` : 'sandbox-signed-out'
+            : 'asec'}
+          controller={app.controller}
+          state={state}
+          push={app.push}
+          notificationsApi={app.notificationsApi}
+          tasksApi={app.tasksApi}
+          dashboardApi={app.dashboardApi}
+          teamApi={app.teamApi}
+          festivalApi={app.festivalApi}
+          coordinationApi={app.coordinationApi}
+        />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

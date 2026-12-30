@@ -1,5 +1,5 @@
 import { EscalationStatus } from '../api/contract';
-import { colors } from './tokens';
+import { resolveTheme, ThemeSchema } from './tokens';
 
 /**
  * One token-based status palette shared by approvals, coordination tracking
@@ -24,7 +24,7 @@ export interface StatusTone {
   backgroundColor: string;
 }
 
-export const STATUS_TONES: Record<StatusKind, StatusTone> = {
+const tones = ({ colors }: ThemeSchema): Record<StatusKind, StatusTone> => ({
   pending: {
     label: 'Pending',
     color: colors.warning,
@@ -80,10 +80,12 @@ export const STATUS_TONES: Record<StatusKind, StatusTone> = {
     color: colors.success,
     backgroundColor: colors.successLight,
   },
-};
+});
 
-export function statusTone(kind: StatusKind): StatusTone {
-  return STATUS_TONES[kind];
+export const STATUS_TONES = tones(resolveTheme('asec-classic'));
+
+export function statusTone(kind: StatusKind, theme?: ThemeSchema): StatusTone {
+  return (theme ? tones(theme) : STATUS_TONES)[kind];
 }
 
 export function escalationStatusKind(status: EscalationStatus): StatusKind {

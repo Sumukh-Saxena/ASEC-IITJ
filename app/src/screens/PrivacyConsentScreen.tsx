@@ -1,8 +1,11 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { PrivacyNoticeResponse } from '../api/contract';
 import { Button } from '../components/Button';
-import { spacing } from '../theme/tokens';
+
 
 export interface PrivacyConsentScreenProps {
   notice?: PrivacyNoticeResponse;
@@ -13,6 +16,7 @@ export interface PrivacyConsentScreenProps {
 }
 
 export function PrivacyConsentScreen({ notice, error = false, onAccept, onRetry, onSignOut }: PrivacyConsentScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [busy, setBusy] = useState(false);
   const run = async (action?: () => Promise<void> | void) => {
     if (!action || busy) return;
@@ -63,10 +67,10 @@ export function PrivacyConsentScreen({ notice, error = false, onAccept, onRetry,
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#ffffff' },
-  title: { fontSize: 24, fontWeight: '700', color: '#111827', marginBottom: 16 },
-  body: { fontSize: 16, color: '#374151', marginBottom: 24 },
-  notice: { maxHeight: '65%', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, padding: 16, marginBottom: 20 },
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  screen: { flex: 1, justifyContent: 'center', padding: spacing["5xl"], backgroundColor: colors.surface },
+  title: { fontSize: fontSizes["5xl"], fontWeight: fontWeights.bold, color: colors.textPrimary, marginBottom: spacing["3xl"] },
+  body: { fontSize: fontSizes.lg, color: colors.textSecondary, marginBottom: spacing["5xl"] },
+  notice: { maxHeight: '65%', borderWidth: borders.standard, borderColor: colors.border, borderRadius: radii.md, padding: spacing["3xl"], marginBottom: spacing["4xl"] },
   secondaryButton: { marginTop: spacing.md },
 });

@@ -1,25 +1,30 @@
+import { useThemedStyles, useTheme } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 
 export function LoadingScreen() {
+  const styles = useThemedStyles(createStyles);
+  const { colors } = useTheme();
   return (
     <View style={styles.screen}>
-      <ActivityIndicator color="#1d4ed8" />
+      <ActivityIndicator color={colors.primary} />
       <Text style={styles.text}>Loading</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes }: ThemeSchema) => StyleSheet.create({
   screen: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   text: {
-    marginTop: 12,
-    fontSize: 16,
-    color: '#374151',
+    marginTop: spacing.xl,
+    fontSize: fontSizes.lg,
+    color: colors.textSecondary,
   },
 });
