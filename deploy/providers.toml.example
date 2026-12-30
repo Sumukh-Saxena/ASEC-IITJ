@@ -11,9 +11,9 @@ google_web_client_id = "1234567890-example.apps.googleusercontent.com"
 client_config = "firebase/google-services.json"
 service_account = "firebase/service-account.json"
 
-# Optional. Enable after setting the Google redirect and the Firebase web app.
+# Optional web provider settings. Enable hosting in the selected edition's
+# deployment.toml with [web].dist.
 # [web]
-# dist = "../artifacts/web"
 # google_client_id = "1234567890-example.apps.googleusercontent.com"
 # firebase_api_key = ""
 # firebase_app_id = ""

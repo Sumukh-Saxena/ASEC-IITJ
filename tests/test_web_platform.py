@@ -26,6 +26,7 @@ from tests.api_fixtures import (
 from tests.test_api_approvals import _pending_task
 
 ORIGIN = "https://asec.test"
+PROXY_ORIGIN = "https://browser.asec.test"
 
 
 def test_web_migration_preserves_a_preexisting_android_endpoint(tmp_path):
@@ -103,6 +104,48 @@ def test_android_exchange_contract_remains_bearer(tmp_path):
     assert result.status == 200
     assert result.header("set-cookie") is None
     assert harness.me(result.json()["token"]).status == 200
+
+
+def test_split_browser_origin_drives_csrf_and_google_callback(tmp_path):
+    harness = build_harness(tmp_path, config=api_config({
+        "PUBLIC_BASE_URL": ORIGIN,
+        "ASEC_WEB_PUBLIC_URL": PROXY_ORIGIN,
+        "ASEC_WEB_DIST": str(tmp_path),
+        "ASEC_WEB_GOOGLE_CLIENT_ID": "synthetic.apps.googleusercontent.com",
+        "ASEC_WEB_GOOGLE_CLIENT_SECRET": "synthetic",
+        "ASEC_WEB_FIREBASE_API_KEY": "synthetic",
+    }))
+    path = "/app/auth/google/start"
+    assert harness.call("POST", path, headers={
+        "origin": ORIGIN, "x-forwarded-host": "browser.asec.test", "x-asec-web": "1",
+    }).status == 403
+    start = harness.call("POST", path, headers={"origin": PROXY_ORIGIN, "x-asec-web": "1"})
+    assert start.status == 200
+    query = parse_qs(urlsplit(start.json()["authorize_url"]).query)
+    assert query["redirect_uri"] == [PROXY_ORIGIN + "/app/auth/google/callback"]
+    assert harness.call("GET", "/app/auth/google/callback").header("location") == (
+        PROXY_ORIGIN + "/app/?login=failed"
+    )
+    token = harness.google_sign_in().json()["token"]
+    assert harness.me(token).status == 200
+    browser = {"cookie": f"__Host-asec-session={token}", "x-asec-web": "1"}
+    assert harness.call("POST", "/auth/logout", headers={**browser, "origin": ORIGIN}).status == 403
+    assert harness.call("POST", "/auth/logout", headers={
+        **browser, "origin": PROXY_ORIGIN,
+    }).status == 204
+
+
+def test_proxy_namespace_is_enabled_only_by_its_deployment(tmp_path):
+    default = build_harness(tmp_path, database_name="native-only.db")
+    assert default.call("GET", "/_testing_web/healthz").status == 404
+    browser = build_harness(tmp_path, config=api_config({
+        "PUBLIC_BASE_URL": ORIGIN,
+        "ASEC_WEB_PROXY_PATH": "/_testing_web",
+    }))
+    assert browser.call("GET", "/_testing_web/healthz").json() == {"status": "ok"}
+    assert browser.call("GET", "/_testing_web/me").status == 401
+    assert browser.call("GET", "/healthz").json() == {"status": "ok"}
+    assert browser.call("GET", "/_testing_web2/healthz").status == 404
 
 
 def test_google_callback_checks_state_and_sets_an_http_only_cookie(tmp_path, monkeypatch):
@@ -263,9 +306,13 @@ def test_web_logout_does_not_revoke_an_android_session(mixed_harness):
     assert harness.call("GET", "/me", headers=browser).status == 401
 
 
-def test_discord_web_callback_and_confirmation_require_the_originating_session(tmp_path):
+@pytest.mark.parametrize("browser_origin", [ORIGIN, PROXY_ORIGIN])
+def test_discord_web_callback_and_confirmation_require_the_originating_session(
+    tmp_path, browser_origin,
+):
     harness = build_harness(tmp_path, config=api_config({
         "PUBLIC_BASE_URL": ORIGIN,
+        "ASEC_WEB_PUBLIC_URL": browser_origin,
         "ASEC_WEB_DIST": str(tmp_path),
         "DISCORD_CLIENT_ID": "1234",
         "DISCORD_CLIENT_SECRET": "synthetic-discord-secret",
@@ -275,7 +322,7 @@ def test_discord_web_callback_and_confirmation_require_the_originating_session(t
 
     class Discord:
         def exchange_code(self, *, redirect_uri, **_kwargs):
-            assert redirect_uri == ORIGIN + "/app/auth/discord/callback"
+            assert redirect_uri == browser_origin + "/app/auth/discord/callback"
             return "synthetic-discord-access"
 
         def get_user_id(self, **_kwargs):
@@ -285,12 +332,17 @@ def test_discord_web_callback_and_confirmation_require_the_originating_session(t
             return True
 
     harness.app.state.discord_oauth_client = Discord()
-    original = credentials(harness, NO_DISCORD_ROLL, True)
-    other = credentials(harness, VOLUNTEER_ROLL, True)
+    original = {**credentials(harness, NO_DISCORD_ROLL, True), "origin": browser_origin}
+    other = {**credentials(harness, VOLUNTEER_ROLL, True), "origin": browser_origin}
+    native = harness.call(
+        "GET", "/auth/discord/start", headers=credentials(harness, NO_DISCORD_ROLL, False),
+    )
+    native_query = parse_qs(urlsplit(native.json()["authorize_url"]).query)
+    assert native_query["redirect_uri"] == [ORIGIN + "/auth/discord/callback"]
     start = harness.call("GET", "/auth/discord/start", headers=original)
     assert start.status == 200
     query = parse_qs(urlsplit(start.json()["authorize_url"]).query)
-    assert query["redirect_uri"] == [ORIGIN + "/app/auth/discord/callback"]
+    assert query["redirect_uri"] == [browser_origin + "/app/auth/discord/callback"]
     callback = "/app/auth/discord/callback?code=synthetic&state=" + query["state"][0]
     assert harness.call("GET", callback, headers=other).status == 422
     page = harness.call("GET", callback, headers=original)

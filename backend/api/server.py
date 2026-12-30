@@ -179,11 +179,18 @@ def run_server(app: FastAPI, *, host: str, port: int) -> None:
 
 
 def _register_request_guard(app: FastAPI) -> None:
+    proxy_path = app.state.config.get("ASEC_WEB_PROXY_PATH")
+
     @app.middleware("http")
     async def request_id_and_body_cap(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        if proxy_path and request.scope["path"].startswith(proxy_path + "/"):
+            request.scope["path"] = request.scope["path"][len(proxy_path):]
+            raw_path = request.scope.get("raw_path", b"")
+            if raw_path.startswith(proxy_path.encode() + b"/"):
+                request.scope["raw_path"] = raw_path[len(proxy_path):]
         request_id = secrets.token_hex(8)
         request.state.request_id = request_id
         started = time.monotonic()

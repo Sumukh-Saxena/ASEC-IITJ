@@ -141,6 +141,8 @@ PROFILE_MANAGED_KEYS = frozenset(
         PUBLIC_BASE_URL_KEY,
         FIREBASE_PROJECT_ID_KEY,
         "ASEC_WEB_DIST",
+        "ASEC_WEB_PUBLIC_URL",
+        "ASEC_WEB_PROXY_PATH",
         "ASEC_WEB_GOOGLE_CLIENT_ID",
         "ASEC_WEB_GOOGLE_CLIENT_SECRET",
         "ASEC_WEB_FIREBASE_API_KEY",
@@ -180,7 +182,8 @@ PROFILE_MANAGED_KEYS = frozenset(
 _EDITION_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _ENV_KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _SECTION_NAMES = frozenset({
-    "festival", "backend", "database", "firebase", "discord", "modules", "logging", "policy"
+    "festival", "backend", "database", "firebase", "discord", "modules", "logging", "policy",
+    "web",
 })
 
 
@@ -436,8 +439,8 @@ def shared_provider_path(data: dict[str, Any], root: Path) -> Path | None:
 
 def load_shared_providers(path: Path, data: dict[str, Any]) -> dict[str, Any]:
     shared = _load_toml(path)
-    if shared.keys() - {"backend", "firebase", "discord"}:
-        raise DeploymentError("shared configuration accepts backend, firebase and discord")
+    if shared.keys() - {"backend", "firebase", "discord", "web"}:
+        raise DeploymentError("shared configuration accepts backend, Firebase, Discord and web")
     if {"backend", "firebase"} & data.keys():
         raise DeploymentError("backend and Firebase settings belong in shared configuration")
     _check_keys(
@@ -811,25 +814,59 @@ def load_deployment_profile(
     if service_account_json is not None:
         values[FCM_SERVICE_ACCOUNT_JSON_KEY] = service_account_json
     web_config = _table(shared, "web", required=False)
-    _check_keys(web_config, "web", {
+    shared_web_keys = {
         "dist", "google_client_id", "firebase_api_key", "firebase_app_id",
         "firebase_sender_id", "firebase_vapid_key",
-    })
-    web_dist = _text(web_config, "web", "dist")
+    }
+    if shared_path is None:
+        shared_web_keys.update({"public_url", "proxy_path"})
+    _check_keys(web_config, "web", shared_web_keys)
+    mode_web = _table(data, "web", required=False)
+    if shared_path is not None:
+        _check_keys(mode_web, "web", {"dist", "public_url", "proxy_path"})
+    mode_dist = _text(mode_web, "web", "dist")
+    web_dist = mode_dist or _text(web_config, "web", "dist")
+    web_url = _text(mode_web, "web", "public_url")
+    proxy_path = _text(mode_web, "web", "proxy_path")
+    if proxy_path:
+        if testing or not re.fullmatch(r"/_[a-z0-9]+(?:[-_][a-z0-9]+)*", proxy_path):
+            raise DeploymentError("[web].proxy_path must be a private routing namespace")
+        values["ASEC_WEB_PROXY_PATH"] = proxy_path
+    if web_url:
+        try:
+            origin = urlsplit(web_url)
+            browser_port = origin.port
+        except ValueError as error:
+            raise DeploymentError("[web].public_url must be an HTTPS origin") from error
+        if (
+            origin.scheme != "https" or not origin.hostname or origin.username is not None
+            or origin.password is not None or origin.path not in {"", "/"}
+            or origin.query or origin.fragment or any(char.isspace() for char in web_url)
+            or browser_port == 0 or not web_dist
+        ):
+            raise DeploymentError(
+                "[web].public_url requires an HTTPS origin and a web artifact path"
+            )
+        authority = origin.netloc.lower()
+        if browser_port == 443:
+            authority = authority.rsplit(":", 1)[0]
+        values["ASEC_WEB_PUBLIC_URL"] = "https://" + authority
     if web_dist:
         if testing or not public_url:
             raise DeploymentError("web deployment requires a managed HTTPS provider configuration")
-        values["ASEC_WEB_DIST"] = str(resolve_profile_path(web_dist, base=provider_root))
+        values["ASEC_WEB_DIST"] = str(
+            resolve_profile_path(web_dist, base=root if mode_dist else provider_root)
+        )
         web_oauth_id = _text(web_config, "web", "google_client_id") or web_client_id
         web_secret = provider_secrets.get("ASEC_WEB_GOOGLE_CLIENT_SECRET")
         api_key = _text(web_config, "web", "firebase_api_key")
-        if not web_oauth_id or not web_secret or not api_key:
-            raise DeploymentError(
-                "web deployment requires Google OAuth credentials and a Firebase web API key"
-            )
-        values["ASEC_WEB_GOOGLE_CLIENT_ID"] = web_oauth_id
-        values["ASEC_WEB_GOOGLE_CLIENT_SECRET"] = web_secret
-        values["ASEC_WEB_FIREBASE_API_KEY"] = api_key
+        for key, value in (
+            ("ASEC_WEB_GOOGLE_CLIENT_ID", web_oauth_id),
+            ("ASEC_WEB_GOOGLE_CLIENT_SECRET", web_secret),
+            ("ASEC_WEB_FIREBASE_API_KEY", api_key),
+        ):
+            if value:
+                values[key] = value
         push_values = {
             key: _text(web_config, "web", setting)
             for key, setting in (
@@ -842,6 +879,8 @@ def load_deployment_profile(
             raise DeploymentError(
                 "web push requires the Firebase app ID, sender ID and public VAPID key"
             )
+        if any(push_values.values()) and not api_key:
+            raise DeploymentError("web push requires the Firebase web API key")
         values.update({key: value for key, value in push_values.items() if value})
     if discord_enabled:
         values[DISCORD_GUILD_ID_KEY] = discord_guild or ""

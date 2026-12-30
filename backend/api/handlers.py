@@ -1124,17 +1124,21 @@ def discord_oauth_start(
     """Start optional Discord OAuth2 linking (single-use 10-min state)."""
     with _request_state(request) as state:
         _authorize(state.connection, person, "DISCORD_OAUTH_START")
-        fest = request.app.state.fest_settings
-        if not fest.public_base_url:
+        web_session_id = _caller_web_session(request, person)
+        public_url = (
+            web.browser_base_url(request) if web_session_id is not None
+            else request.app.state.fest_settings.public_base_url
+        )
+        if not public_url:
             raise ApiError("INTERNAL_ERROR")
         try:
             result = discord_oauth.start_link(
                 state.connection,
                 person_id=person.person_id,
-                public_base_url=fest.public_base_url,
+                public_base_url=public_url,
                 settings=request.app.state.discord_integration_settings,
                 now=state.now,
-                web_session_id=_caller_web_session(request, person),
+                web_session_id=web_session_id,
             )
         except discord_oauth.DiscordOAuthError as error:
             raise _discord_oauth_error(error) from error
@@ -1153,16 +1157,19 @@ def discord_oauth_callback(
 ) -> HTMLResponse:
     """Discord OAuth2 callback returning an explicit confirmation page."""
     web_callback = request.url.path.endswith(discord_oauth.WEB_CALLBACK)
+    public_url = (
+        web.browser_base_url(request) if web_callback
+        else request.app.state.fest_settings.public_base_url
+    )
     with _request_state(request) as state:
-        fest = request.app.state.fest_settings
-        if not fest.public_base_url:
+        if not public_url:
             raise ApiError("INTERNAL_ERROR")
         try:
             conf = discord_oauth.handle_callback(
                 state.connection,
                 state=state_token,
                 code=code,
-                public_base_url=fest.public_base_url,
+                public_base_url=public_url,
                 settings=request.app.state.discord_integration_settings,
                 now=state.now,
                 client=request.app.state.discord_oauth_client,
@@ -1177,7 +1184,7 @@ def discord_oauth_callback(
     form_action = "/auth/discord/confirm"
     if web_callback:
         form_action = html.escape(
-            fest.public_base_url.rstrip("/") + "/app/auth/discord/confirm", quote=True,
+            public_url.rstrip("/") + "/app/auth/discord/confirm", quote=True,
         )
     page = (
         "<!doctype html><html><head><meta charset='utf-8'>"
@@ -1233,7 +1240,7 @@ def discord_oauth_confirm(
         except discord_oauth.DiscordOAuthError as error:
             raise _discord_oauth_error(error) from error
     if web_confirm:
-        public_base = request.app.state.fest_settings.public_base_url or ""
+        public_base = web.browser_base_url(request) or ""
         app_url = html.escape(public_base.rstrip("/") + "/app/", quote=True)
         return HTMLResponse(
             "<!doctype html><title>Discord linked</title><h1>Discord account linked</h1>"

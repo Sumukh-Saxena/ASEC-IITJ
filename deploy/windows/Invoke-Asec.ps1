@@ -71,15 +71,16 @@ if shared != Path(sys.argv[2]).resolve():
     sys.exit("The mode must use the shared configuration under LocalRoot.")
 providers = _load_toml(shared)
 backend = providers.get("backend", {})
-web = providers.get("web", {})
-web_dist = web.get("dist")
+mode_web_dist = d.get("web", {}).get("dist")
+web_dist = mode_web_dist or providers.get("web", {}).get("dist")
 f = d["festival"]
 print(json.dumps(dict(environment=f["environment"], edition=f["id"],
     database=str((p.parent / d.get("database", {}).get("path", "")).resolve()),
     logs=str((p.parent / d.get("logging", {}).get("directory", "logs")).resolve()),
     port=backend.get("port", 8765), host=backend.get("host", "127.0.0.1"),
     guild=d.get("discord", {}).get("guild_id"), url=backend.get("public_url"),
-    web_dist=str((shared.parent / web_dist).resolve()) if web_dist else None)))
+    web_dist=str(((p.parent if mode_web_dist else shared.parent) / web_dist).resolve())
+    if web_dist else None)))
 '@
     $shared = Join-Path $LocalRoot 'shared\providers.toml'
     $info = Invoke-Native $python @('-c',$inspect,$File,$shared) | ConvertFrom-Json
@@ -242,7 +243,11 @@ function Start-ManagedProcesses($Info, [string]$StateFile) {
                 $null = Invoke-RestMethod -Uri "http://${probeHost}:$($Info.port)/readyz" -TimeoutSec 2
                 if ($Info.web_dist) {
                     $webResponse = Invoke-WebRequest -Uri "$($Info.url.TrimEnd('/'))/app/manifest.webmanifest" -TimeoutSec 3
-                    $manifest = $webResponse.Content | ConvertFrom-Json
+                    $manifestBody = $webResponse.Content
+                    if ($manifestBody -is [byte[]]) {
+                        $manifestBody = [Text.Encoding]::UTF8.GetString($manifestBody)
+                    }
+                    $manifest = ConvertFrom-Json -InputObject $manifestBody
                     if ($manifest.display -ne 'standalone') { throw 'PWA manifest verification failed.' }
                 }
                 return

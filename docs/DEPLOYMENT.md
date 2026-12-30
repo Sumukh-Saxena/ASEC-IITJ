@@ -55,7 +55,22 @@ The current public web entry point is [ASEC Web](https://sumukh.tailbd2a58.ts.ne
 2. **Firebase Console → Project settings → General.** Register a Web app in the existing project. Copy its `apiKey`, `appId`, and `messagingSenderId` to `[web].firebase_api_key`, `[web].firebase_app_id`, and `[web].firebase_sender_id`. Under **Authentication → Settings → Authorized domains**, add `sumukh.tailbd2a58.ts.net`. Keep the Google provider enabled.
 3. **Firebase Console → Project settings → Cloud Messaging → Web configuration → Web Push certificates.** Generate or select the project VAPID key pair and put the **public** key in `[web].firebase_vapid_key`. In the same Google Cloud project enable the **FCM Registration API** if needed. The existing worker uses the existing FCM HTTP v1 credential. Browser push settings remain unavailable until all three web push fields are supplied.
 4. **Discord Developer Portal → existing application → OAuth2 → Redirects.** Keep the Android callback `https://sumukh.tailbd2a58.ts.net/auth/discord/callback` and add the browser callback `https://sumukh.tailbd2a58.ts.net/app/auth/discord/callback`. The browser confirmation stays within the installed app's scope and is bound to the active browser session. Keep `https://sumukh.tailbd2a58.ts.net/discord/interactions` as the Interactions Endpoint URL.
-5. Add `[web].dist = "../artifacts/web"` to shared `providers.toml` using the `[web]` section example in [providers.toml.example](../deploy/providers.toml.example). Run `BuildWeb` then `Start` for the selected mode. The wrapper checks the PWA manifest over the configured HTTPS origin during startup. The HTML shell and immutable assets are served only under `/app/`.
+5. Put the web provider values in shared `providers.toml` using [providers.toml.example](../deploy/providers.toml.example). Set `dist = "../../artifacts/web"` under `[web]` in the selected edition's `deployment.toml` when using the default directory layout. Run `BuildWeb` then `Start` for that edition. The wrapper checks the PWA manifest over the backend's public HTTPS origin during startup. The HTML shell and immutable assets are served only under `/app/`.
+
+### Testing behind a separate HTTPS proxy
+
+Keep the existing `[backend].public_url` for the Android API, Android Discord OAuth callback, and Discord interactions. Keep the public Firebase SDK values in shared `[web]` and put the following settings in **Testing's** `deployment.toml`. Use the actual proxy alias and a path to the local web build on the selected host.
+
+```toml
+[web]
+dist = "../../artifacts/web"
+public_url = "https://testing-browser.example"
+proxy_path = "/_asec_testing_web"
+```
+
+Configure a catch-all external rewrite at the proxy to `<backend.public_url><proxy_path>/:path*`. The prefix is served only by the edition that enables it. Leave it out of Production. Forward cookies and the browser's original `Origin` header, honor upstream cache directives, and leave CDN caching off for private responses. The backend checks the configured browser origin and never uses forwarded host headers to choose OAuth callbacks.
+
+Add the proxy's HTTPS origin and `/app/auth/google/callback` to the Google web OAuth client. Add the bare hostname to Firebase Authentication's authorized domains and `https://<proxy-host>/app/auth/discord/callback` to the existing Discord OAuth redirects. Keep the existing Android callback and Discord Interactions Endpoint URL. Store the selected Google web client's secret as `ASEC_WEB_GOOGLE_CLIENT_SECRET` in shared `secrets.env`. The app shell and readiness endpoints can be checked while that secret is pending. Browser Google sign-in requires it.
 
 ### Controlled migration for existing deployments
 
@@ -80,3 +95,4 @@ For Production use the actual production edition, with `-AllowProduction` on the
 3. Restrict the new private root to the service operator. Preserve relative paths or update absolute paths for the new host. Use `-LocalRoot` on Windows. On Linux, point both service overrides at the same selected profile and permit the service account to read the shared directory.
 4. Move the HTTPS route for the same hostname to the new host. For a `.ts.net` URL, coordinate the device name and Funnel in the same tailnet before taking the old route down. Verify TLS and connectivity from an external network. Update the Discord callback and interaction URLs only if the public URL changes.
 5. Run configuration validation, database status and HTTPS health. Start only the selected mode and verify sign-in, FCM and Discord. Reuse the existing APK if the embedded hostname and Firebase client settings are unchanged. For a future Android build on the new machine, transfer the existing signing identity securely and set its external Gradle properties there.
+6. For a proxied Testing edition, build or transfer the web artifacts and set the edition's `web.dist` path. Point the external rewrite at the new reachable backend and the same Testing-only `web.proxy_path`. Keep `web.public_url` and the corresponding provider registrations if retaining the browser hostname. On Windows use the managed wrapper. On Linux set the edition's profile path in the managed service overrides described in [Operations](OPERATIONS.md). Verify readiness at both hostnames, the PWA manifest and worker, and a protected API response with `Cache-Control: no-store`.

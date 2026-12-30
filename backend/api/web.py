@@ -34,8 +34,13 @@ SHELL_POLICY = (
 BUILD_ASSET = re.compile(r"assets/(?:app-[A-Z0-9]+\.(?:js|css)|shell-[a-f0-9]{16}\.html)")
 
 
+def browser_base_url(request: Request) -> str | None:
+    state = request.app.state
+    return state.config.get("ASEC_WEB_PUBLIC_URL") or state.fest_settings.public_base_url
+
+
 def configured_origin(request: Request) -> str | None:
-    base = request.app.state.fest_settings.public_base_url
+    base = browser_base_url(request)
     if not base:
         return None
     url = urlsplit(base)
@@ -78,7 +83,7 @@ def google_config(request: Request) -> tuple[str, str, str, str]:
     client_id = config.get("ASEC_WEB_GOOGLE_CLIENT_ID")
     client_secret = config.get("ASEC_WEB_GOOGLE_CLIENT_SECRET")
     api_key = config.get("ASEC_WEB_FIREBASE_API_KEY")
-    base = request.app.state.fest_settings.public_base_url
+    base = browser_base_url(request)
     if (
         not request.app.state.web_enabled
         or not client_id or not client_secret or not api_key or not base
@@ -122,7 +127,7 @@ def google_verifier(request: Request, state: str | None) -> str | None:
 
 
 def google_result(request: Request, result: str, token: str | None = None) -> Response:
-    base = request.app.state.fest_settings.public_base_url or ""
+    base = browser_base_url(request) or ""
     response = RedirectResponse(f"{base.rstrip('/')}/app/?login={result}", status_code=303)
     response.delete_cookie(GOOGLE_STATE_COOKIE, secure=True, httponly=True, samesite="lax")
     if token:
@@ -215,7 +220,7 @@ def register_web(app: FastAPI, dist: Path) -> None:
             raise ApiError("NOT_FOUND")
         headers = {"Content-Security-Policy": SHELL_POLICY}
         if path.suffix == ".html":
-            base = app.state.fest_settings.public_base_url or ""
+            base = browser_base_url(request) or ""
             prefix = escape(urlsplit(base).path.rstrip("/") + "/app/", quote=True)
             shell = path.read_bytes().replace(b"__ASEC_ROOT__", prefix.encode())
             if path.parent == root / "assets":

@@ -143,13 +143,15 @@ def test_operational_modes_share_provider_and_release_settings(tmp_path: Path) -
         '[backend]\n' + source_text.split('[backend]\n', 1)[1].split('[database]', 1)[0]
         + '[firebase]\n' + source_text.split('[firebase]\n', 1)[1].split('[discord]', 1)[0]
         + '[discord]\nclient_id = "123456789012345679"\npublic_key = "'
-        + "a" * 64 + '"\n',
+        + "a" * 64 + '"\n'
+        + '[web]\nfirebase_api_key = "example-public-key"\n',
         encoding='utf-8',
     )
     shared_secrets = shared / 'secrets.env'
     shared_secrets.write_text(
         f"DISCORD_BOT_TOKEN={SYNTHETIC_DISCORD_BOT_TOKEN}\n"
-        f"DISCORD_CLIENT_SECRET={SYNTHETIC_DISCORD_CLIENT_SECRET}\n",
+        f"DISCORD_CLIENT_SECRET={SYNTHETIC_DISCORD_CLIENT_SECRET}\n"
+        "ASEC_WEB_GOOGLE_CLIENT_SECRET=synthetic-google-web-secret\n",
         encoding='utf-8',
     )
     profiles = []
@@ -164,6 +166,8 @@ def test_operational_modes_share_provider_and_release_settings(tmp_path: Path) -
         config = config.replace(
             'enabled = false', f'guild_id = "12345678901234567{len(profiles)}"',
         )
+        if mode == 'testing':
+            config += '\n[web]\ndist = "web-artifact"\npublic_url = "https://browser.asec.test"\n'
         path.write_text(config, encoding='utf-8')
         profiles.append(load_deployment_profile(path, environ={}))
 
@@ -171,6 +175,11 @@ def test_operational_modes_share_provider_and_release_settings(tmp_path: Path) -
     assert testing.provenance == production.provenance == 'real'
     assert testing.notifications == production.notifications == 'fcm'
     assert testing.android_firebase_path == production.android_firebase_path
+    assert testing.config.get("ASEC_WEB_PUBLIC_URL") == "https://browser.asec.test"
+    assert testing.config.get("ASEC_WEB_DIST") == str(testing.root / "web-artifact")
+    assert testing.config.get("PUBLIC_BASE_URL") == production.config.get("PUBLIC_BASE_URL")
+    assert production.config.get("ASEC_WEB_DIST") is None
+    assert production.config.get("ASEC_WEB_PUBLIC_URL") is None
     assert not testing.dev_login
     assert testing.database_path != production.database_path
     assert testing.config.get("DISCORD_GUILD_ID") != production.config.get("DISCORD_GUILD_ID")
