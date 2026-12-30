@@ -1,19 +1,26 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { TaskItem, TaskScope, TasksResponse } from '../api/contract';
+import { FlatList, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
+import { TaskItem, TaskScope, TasksResponse, VerticalSummary } from '../api/contract';
 import { ApiError } from '../api/errors';
+import { filterTaskRows, TaskRow, TaskRowFilters, useTaskRowFilters } from '../components/TaskRow';
 import { Button } from '../components/Button';
 import { TasksApi } from '../tasks/tasksApi';
-import { colors, spacing } from '../theme/tokens';
+
 import { ScreenState } from './ScreenState';
 
-export function WorkListScreen({ api, getToken, scope, onSelect }: {
+export function WorkListScreen({ api, getToken, scope, onSelect, verticals }: {
   api: TasksApi;
   getToken: () => Promise<string | null>;
   scope: TaskScope;
+  verticals?: VerticalSummary[];
   onSelect: (id: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
+  const filters = useTaskRowFilters();
   const [page, setPage] = useState<TasksResponse | null>(null);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -46,21 +53,22 @@ export function WorkListScreen({ api, getToken, scope, onSelect }: {
     return `${task.completed_count} completed · ${task.accepted_count} accepted`;
   }
 
-  if (error) return <ScreenState status="error" error={error} onRetry={load} />;
+  if (error && !page) return <ScreenState status="error" error={error} onRetry={load} />;
   if (!page) return <ScreenState status="loading" />;
 
   return (
-    <FlatList
+    <View style={styles.fill}>
+      {error ? <Text accessibilityRole="alert">Could not refresh this page. Showing saved results.</Text> : null}
+      <FlatList
       contentContainerStyle={styles.list}
-      data={page.tasks}
+      data={filterTaskRows(page.tasks, filters.search, filters.filter)}
+      keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={<TaskRowFilters {...filters} />}
       keyExtractor={(task) => String(task.id)}
       refreshing={loading}
       onRefresh={load}
       renderItem={({ item }) => (
-        <Pressable style={styles.row} accessibilityRole="button" onPress={() => onSelect(item.id)}>
-          <Text style={styles.title}>{item.description}</Text>
-          <Text style={styles.status}>{status(item)}</Text>
-        </Pressable>
+        <TaskRow task={item} status={status(item)} verticals={verticals} onPress={() => onSelect(item.id)} />
       )}
       ListEmptyComponent={<Text style={styles.status}>No tasks on this page.</Text>}
       ListFooterComponent={(
@@ -69,14 +77,16 @@ export function WorkListScreen({ api, getToken, scope, onSelect }: {
           {page.tasks.length === page.limit ? <Button label="Next page" variant="secondary" disabled={loading} onPress={() => setOffset(offset + page.limit)} /> : null}
         </View>
       )}
-    />
+      />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  fill: { flex: 1 },
   list: { padding: spacing['3xl'], flexGrow: 1, backgroundColor: colors.surface },
-  row: { borderBottomWidth: 1, borderColor: colors.borderLight, paddingVertical: spacing['3xl'] },
-  title: { color: colors.textPrimary, fontWeight: '700', fontSize: 16 },
+  row: { borderBottomWidth: borders.standard, borderColor: colors.borderLight, paddingVertical: spacing['3xl'] },
+  title: { color: colors.textPrimary, fontWeight: fontWeights.bold, fontSize: fontSizes.lg },
   status: { color: colors.textMuted, marginTop: spacing.xs },
   footer: { flexDirection: 'row', gap: spacing.md, paddingTop: spacing.xl },
 });

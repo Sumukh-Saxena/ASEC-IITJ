@@ -1,12 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import { Person, TaskEditRequest, TaskProgress } from '../api/contract';
 import { ApiError, isApiError } from '../api/errors';
@@ -14,7 +10,7 @@ import { Button } from '../components/Button';
 import { CoordinationApi } from '../coordination/coordinationApi';
 import { DashboardApi } from '../dashboard/dashboardApi';
 import { canManageTask, TasksApi } from '../tasks/tasksApi';
-import { spacing } from '../theme/tokens';
+
 import { DeclineTaskPanel } from './DeclineTaskPanel';
 import { EscalationPanel } from './EscalationPanel';
 import {
@@ -51,6 +47,7 @@ export function AhCreatedTaskDetailScreen({
   onCancelled,
   createdScope = false,
 }: AhCreatedTaskDetailScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [progress, setProgress] = useState<TaskProgress | null>(null);
   const [volunteers, setVolunteers] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
@@ -453,12 +450,33 @@ export function AhCreatedTaskDetailScreen({
         : null;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.description}>{task.description}</Text>
       <Text style={styles.summary}>
         Accepted {task.accepted_count} · Completed {task.completed_count} ·{' '}
         {task.cancellation}
+        {task.approval_state === 'PENDING' ? ' · Awaiting approval' : task.approval_state === 'DENIED' ? ' · Approval denied' : ''}
       </Text>
+      {task.responsible_vertical_id !== null && <Text style={styles.summary}>Responsible vertical {task.responsible_vertical_id}</Text>}
+      {task.source_vertical_id !== null && task.source_vertical_id !== task.responsible_vertical_id &&
+        <Text style={styles.summary}>Source vertical {task.source_vertical_id}</Text>}
+
+      <Text style={styles.sectionTitle}>Assignees</Text>
+      {assignees.length === 0 ? (
+        <Text style={styles.emptyAssignees}>No assignees yet.</Text>
+      ) : (
+        assignees.map((assignee) => (
+          <View key={assignee.person.id} style={styles.assigneeRow}>
+            <Text style={styles.assigneeName}>{assignee.person.name}</Text>
+            <Text style={styles.assigneeStatus}>
+              {assignee.agreement} · {assignee.work_status}
+              {assignee.cancelled ? ' (Cancelled)' : ''}
+            </Text>
+          </View>
+        ))
+      )}
+
+      {me && tasksApi.delegations ? <TaskDelegationPanel task={task} me={me} api={tasksApi.delegations} getToken={getToken} /> : null}
 
       <EscalationPanel
         me={me}
@@ -486,23 +504,6 @@ export function AhCreatedTaskDetailScreen({
         onDeclined={onCancelled ?? load}
         onReload={load}
       />
-
-      <Text style={styles.sectionTitle}>Assignees</Text>
-      {assignees.length === 0 ? (
-        <Text style={styles.emptyAssignees}>No assignees yet.</Text>
-      ) : (
-        assignees.map((assignee) => (
-          <View key={assignee.person.id} style={styles.assigneeRow}>
-            <Text style={styles.assigneeName}>{assignee.person.name}</Text>
-            <Text style={styles.assigneeStatus}>
-              {assignee.agreement} · {assignee.work_status}
-              {assignee.cancelled ? ' (Cancelled)' : ''}
-            </Text>
-          </View>
-        ))
-      )}
-
-      {me && tasksApi.delegations ? <TaskDelegationPanel task={task} me={me} api={tasksApi.delegations} getToken={getToken} /> : null}
 
       {canManage && task.task_type !== 'FESTIVAL' && !editing && !reassigning ? (
         <View style={styles.actionRow}>
@@ -726,60 +727,60 @@ export function AhCreatedTaskDetailScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
-    padding: 20,
-    backgroundColor: '#ffffff',
+    padding: spacing["4xl"],
+    backgroundColor: colors.surface,
     flexGrow: 1,
   },
   description: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 8,
+    fontSize: fontSizes["4xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing.md,
   },
   summary: {
-    fontSize: 14,
-    color: '#4b5563',
-    marginBottom: 20,
+    fontSize: fontSizes.md,
+    color: colors.textMuted,
+    marginBottom: spacing["4xl"],
   },
   sectionTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#374151',
+    fontSize: fontSizes.md,
+    fontWeight: fontWeights.bold,
+    color: colors.textSecondary,
     textTransform: 'uppercase',
-    marginBottom: 10,
-    marginTop: 12,
+    marginBottom: spacing.lg,
+    marginTop: spacing.xl,
   },
   emptyAssignees: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginBottom: 16,
+    fontSize: fontSizes.md,
+    color: colors.textSubtle,
+    marginBottom: spacing["3xl"],
   },
   assigneeRow: {
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    paddingVertical: spacing.lg,
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   assigneeName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
   },
   assigneeStatus: {
-    fontSize: 13,
-    color: '#4b5563',
-    marginTop: 2,
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
   },
   errorText: {
-    color: '#b91c1c',
-    marginTop: 12,
-    fontSize: 14,
+    color: colors.destructive,
+    marginTop: spacing.xl,
+    fontSize: fontSizes.md,
   },
   hintText: {
-    color: '#92400e',
-    marginTop: 12,
-    fontSize: 14,
+    color: colors.warning,
+    marginTop: spacing.xl,
+    fontSize: fontSizes.md,
   },
   cancelAction: {
     marginTop: spacing['4xl'],
@@ -787,54 +788,54 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: spacing.lg,
   },
   choiceRow: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginBottom: 8,
-    backgroundColor: '#ffffff',
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    paddingVertical: spacing.lg,
+    paddingHorizontal: spacing.xl,
+    marginBottom: spacing.md,
+    backgroundColor: colors.surface,
   },
   choiceSelected: {
-    borderColor: '#1d4ed8',
-    backgroundColor: '#eff6ff',
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryLight,
   },
   choiceText: {
-    fontSize: 15,
-    color: '#111827',
+    fontSize: fontSizes.base,
+    color: colors.textPrimary,
   },
   editBox: {
-    backgroundColor: '#f9fafb',
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 16,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    marginTop: spacing["3xl"],
   },
   confirmBox: {
-    backgroundColor: '#fef2f2',
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 16,
+    backgroundColor: colors.destructiveLight,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    marginTop: spacing["3xl"],
   },
   confirmTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#991b1b',
-    marginBottom: 8,
+    fontSize: fontSizes.md,
+    fontWeight: fontWeights.semibold,
+    color: colors.destructiveDark,
+    marginBottom: spacing.md,
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 10,
-    backgroundColor: '#ffffff',
-    fontSize: 15,
-    marginBottom: 8,
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    backgroundColor: colors.surface,
+    fontSize: fontSizes.base,
+    marginBottom: spacing.md,
   },
   confirmRow: {
     flexDirection: 'row',
-    gap: 10,
+    gap: spacing.lg,
   },
 });

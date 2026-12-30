@@ -1,21 +1,26 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import { DelegationCandidate, Person, TaskDelegation, TaskItem } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { Button } from '../components/Button';
 import { DelegationChange, DelegationsApi } from '../tasks/delegationsApi';
-import { colors, spacing } from '../theme/tokens';
+
 import { messageForApiError } from './messages';
 
 type Picker = { parentId?: number; replaceId?: number };
 
-export function TaskDelegationPanel({ task, me, api, getToken }: {
+export function TaskDelegationPanel({ task, me, api, getToken, onCompletionBlock }: {
   task: TaskItem;
   me: Person;
   api: DelegationsApi;
   getToken: () => Promise<string | null>;
+  onCompletionBlock?: (blocked: boolean | null) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [items, setItems] = useState<TaskDelegation[]>([]);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [candidates, setCandidates] = useState<DelegationCandidate[]>([]);
@@ -37,8 +42,14 @@ export function TaskDelegationPanel({ task, me, api, getToken }: {
 
   const load = useCallback(async () => {
     if (task.approval_state === 'PENDING' || task.approval_state === 'DENIED') return;
-    setItems(await api.list(await requireToken(), task.id));
-  }, [api, requireToken, task.id, task.approval_state]);
+    onCompletionBlock?.(null);
+    const result = await api.list(await requireToken(), task.id);
+    setItems(result);
+    onCompletionBlock?.(result.some((item) => {
+      const rootAssignee = item.original_assignee_id ?? (item.parent_delegation_id === null ? item.delegated_by_person_id : null);
+      return rootAssignee === me.id && !item.cancelled && item.agreement !== 'DENIED' && item.work_status !== 'COMPLETED';
+    }));
+  }, [api, requireToken, task.id, task.approval_state, me.id, onCompletionBlock]);
 
   useEffect(() => {
     load().catch((caught) => setError(messageForApiError(caught)));
@@ -47,6 +58,7 @@ export function TaskDelegationPanel({ task, me, api, getToken }: {
   async function run(payload: object, work: (token: string, key: string) => Promise<void>) {
     if (inFlight.current) return;
     inFlight.current = true;
+    onCompletionBlock?.(null);
     setBusy(true);
     setError(null);
     const serialized = JSON.stringify(payload);
@@ -159,15 +171,18 @@ export function TaskDelegationPanel({ task, me, api, getToken }: {
           <Button label="Close recipient picker" variant="secondary" disabled={busy} onPress={() => setPicker(null)} />
         </View>
       ) : null}
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      {error ? <View>
+        <Text accessibilityRole="alert">{error}</Text>
+        <Button label="Refresh delegated work" variant="secondary" onPress={() => load().catch((caught) => setError(messageForApiError(caught)))} />
+      </View> : null}
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   panel: { gap: spacing.md },
-  row: { borderTopWidth: 1, borderColor: colors.borderLight, gap: spacing.md, paddingVertical: spacing.xl },
-  heading: { color: colors.textPrimary, fontWeight: '700' },
+  row: { borderTopWidth: borders.standard, borderColor: colors.borderLight, gap: spacing.md, paddingVertical: spacing.xl },
+  heading: { fontFamily: fontFamily(typography.display), color: colors.textPrimary, fontWeight: fontWeights.bold },
   buttons: { gap: spacing.md },
-  input: { borderWidth: 1, borderColor: colors.border, padding: spacing.md },
+  input: { borderWidth: borders.standard, borderColor: colors.border, padding: spacing.md },
 });

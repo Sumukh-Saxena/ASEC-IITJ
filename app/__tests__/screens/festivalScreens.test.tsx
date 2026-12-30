@@ -94,7 +94,8 @@ describe('S5b festival screens', () => {
     const api = baseApi();
     await render(<FestivalOverviewScreen api={api} getToken={getToken} />);
     await waitFor(() => expect(screen.getByText('Logistics')).toBeTruthy());
-    expect(screen.getByText(/8 tasks/)).toBeTruthy();
+    expect(screen.getByText('2 of 8 complete')).toBeTruthy();
+    expect(screen.getByRole('progressbar').props.accessibilityValue).toEqual({ min: 0, max: 8, now: 2 });
     expect(screen.queryByText('Prepare the stage')).toBeNull();
   });
 

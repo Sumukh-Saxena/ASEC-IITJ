@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import {
   CoordinationItemType,
@@ -10,13 +13,7 @@ import {
 import { ApiError, isApiError } from '../api/errors';
 import { Button } from '../components/Button';
 import { CoordinationApi } from '../coordination/coordinationApi';
-import {
-  colors,
-  fontSizes,
-  fontWeights,
-  radii,
-  spacing,
-} from '../theme/tokens';
+
 import {
   ESCALATION_CONFLICT_MESSAGE,
   ESCALATION_DESCRIPTION_TOO_LONG,
@@ -57,6 +54,7 @@ export function EscalationPanel({
   getToken,
   onChanged,
 }: EscalationPanelProps) {
+  const styles = useThemedStyles(createStyles);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -235,7 +233,7 @@ export function EscalationPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, fontWeights, borders }: ThemeSchema) => StyleSheet.create({
   container: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radii.md,
@@ -266,7 +264,7 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.semibold,
   },
   input: {
-    borderWidth: 1,
+    borderWidth: borders.standard,
     borderColor: colors.border,
     borderRadius: radii.md,
     padding: spacing.lg,

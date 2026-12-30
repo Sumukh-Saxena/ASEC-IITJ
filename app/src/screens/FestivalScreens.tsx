@@ -1,14 +1,9 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { TasksApi } from '../tasks/tasksApi';
-import {
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import {
   AhContact,
@@ -20,7 +15,9 @@ import {
   VerticalVolunteer,
 } from '../api/contract';
 import { ApiError } from '../api/errors';
+import { RecipientSearch, useRecipientSearch } from '../components/RecipientSearch';
 import { Button } from '../components/Button';
+import { TaskProgressBar } from '../components/TaskProgressBar';
 import { FestivalApi } from '../festival/festivalApi';
 import { ScreenState } from './ScreenState';
 
@@ -69,10 +66,13 @@ function useLoad<T>(load: () => Promise<T>) {
 export function FestivalOverviewScreen({
   api,
   getToken,
+  onOpenVertical,
 }: {
   api: FestivalApi;
   getToken: GetToken;
+  onOpenVertical?: (verticalId: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const load = useCallback(async () => {
     const token = await requireToken(getToken);
     const response = await api.overview(token);
@@ -134,16 +134,17 @@ export function FestivalOverviewScreen({
         verticals.map((vertical: FestivalOverviewVertical) => (
           <View key={vertical.vertical_id} style={styles.row}>
             <Text style={styles.title}>{vertical.name}</Text>
-            <Text style={styles.meta}>
-              {vertical.task_progress.total} tasks ·{' '}
-              {vertical.task_progress.completed} completed
-            </Text>
+            <TaskProgressBar total={vertical.task_progress.total} complete={vertical.task_progress.completed} />
+            {vertical.task_progress.total === 0 && <Text style={styles.meta}>No tasks</Text>}
             <Text style={styles.meta}>
               Head:{' '}
               {vertical.heads.length === 0
                 ? 'unassigned'
                 : vertical.heads.map((head) => head.name).join(', ')}
             </Text>
+            {onOpenVertical ? (
+              <Button variant="secondary" label="Open directory" onPress={() => onOpenVertical(vertical.vertical_id)} />
+            ) : null}
             {api.verticalVolunteers ? (
               <Button
                 variant="secondary"
@@ -210,6 +211,7 @@ export function FestivalHeadsDirectoryScreen({
   verticalIds?: number[];
   onSelectVerticalAhContacts?: (verticalId: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const load = useCallback(async () => {
     const token = await requireToken(getToken);
     const response = await api.heads(token);
@@ -304,6 +306,7 @@ export function AhContactLookupScreen({
   getToken: GetToken;
   initialVerticalId?: number;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [selected, setSelected] = useState<number | null>(null);
   const [contacts, setContacts] = useState<AhContact[]>([]);
   const [volunteers, setVolunteers] = useState<VerticalVolunteer[]>([]);
@@ -436,6 +439,7 @@ export function FestivalAnnouncementsScreen({
   onPublished?: () => void;
   refreshKey?: number;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [announcements, setAnnouncements] = useState<FestivalAnnouncement[]>(
     [],
   );
@@ -644,6 +648,8 @@ export function FestivalTaskCreateScreen({
   getToken: GetToken;
   onCreated: (taskId?: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
+  const recipientSearch = useRecipientSearch();
   const load = useCallback(async () => {
     const token = await requireToken(getToken);
     const response = await api.taskAssignees(token);
@@ -711,7 +717,16 @@ export function FestivalTaskCreateScreen({
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.heading}>Assign festival task</Text>
+      <TextInput
+        testID="festival-task-description"
+        value={description}
+        onChangeText={setDescription}
+        placeholder="Task description"
+        style={styles.input}
+      />
+      <Text style={styles.title}>Assign to a Head or FCO</Text>
+      <Text style={styles.meta}>Assignment mode · Explicit</Text>
+      <RecipientSearch {...recipientSearch} />
       {loading ? (
         <ScreenState status="loading" />
       ) : error ? (
@@ -719,7 +734,7 @@ export function FestivalTaskCreateScreen({
       ) : !assignees || assignees.length === 0 ? (
         <ScreenState status="empty" emptyMessage="No active Heads or FCOs." />
       ) : (
-        assignees.map((assignee: FestivalTaskAssignee) => (
+        assignees.filter((recipient) => recipientSearch.matches(recipient.name)).map((assignee: FestivalTaskAssignee) => (
           <Button
             key={assignee.person_id}
             variant="secondary"
@@ -730,13 +745,6 @@ export function FestivalTaskCreateScreen({
           />
         ))
       )}
-      <TextInput
-        testID="festival-task-description"
-        value={description}
-        onChangeText={setDescription}
-        placeholder="Task description"
-        style={styles.input}
-      />
       <Button
         label="Assign task"
         testID="festival-task-create"
@@ -781,6 +789,7 @@ export function FestivalTaskListScreen({
   onCreate?: () => void;
   onOpenTask?: (taskId: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [tasks, setTasks] = useState<FestivalTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -958,13 +967,16 @@ export function FestivalTaskDetailScreen({
   taskId,
   getToken,
   onBack,
+  showBack = true,
 }: {
   api: FestivalApi;
   mode: FestivalTaskListMode;
   taskId: number;
   getToken: GetToken;
   onBack: () => void;
+  showBack?: boolean;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [task, setTask] = useState<FestivalTask | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -1075,12 +1087,13 @@ export function FestivalTaskDetailScreen({
     task.status !== 'CANCELLED';
 
   return (
+    <View style={styles.scroll}>
     <ScrollView
       style={styles.scroll}
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
     >
-      <Button variant="secondary" label="‹ Back" onPress={onBack} />
+      {showBack && <Button variant="secondary" label="‹ Back" onPress={onBack} />}
       {loading ? (
         <ScreenState status="loading" />
       ) : error ? (
@@ -1089,7 +1102,6 @@ export function FestivalTaskDetailScreen({
         <ScreenState status="empty" emptyMessage="Task not found." />
       ) : (
         <>
-          <Text style={styles.heading}>Festival task</Text>
           <Text style={styles.title}>{task.description}</Text>
           <Text style={styles.meta}>Status: {task.status}</Text>
           <Text style={styles.meta}>Assigned by: {task.assigner.name}</Text>
@@ -1125,6 +1137,12 @@ export function FestivalTaskDetailScreen({
               />
             </>
           ) : null}
+          {message ? <Text style={styles.meta}>{message}</Text> : null}
+        </>
+      )}
+    </ScrollView>
+    {task && action && !loading && !error ? (
+      <View style={styles.footerAction}>
           {action ? (
             <Button
               label={action.label}
@@ -1135,52 +1153,52 @@ export function FestivalTaskDetailScreen({
               }}
             />
           ) : null}
-          {message ? <Text style={styles.meta}>{message}</Text> : null}
-        </>
-      )}
-    </ScrollView>
+      </View>
+    ) : null}
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  footerAction: { backgroundColor: colors.raised, paddingHorizontal: spacing["3xl"], paddingVertical: spacing.md },
   scroll: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   container: {
     flexGrow: 1,
-    padding: 16,
-    paddingBottom: 32,
+    padding: spacing["3xl"],
+    paddingBottom: spacing["6xl"],
   },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 12,
-    color: '#111827',
+  heading: { fontFamily: fontFamily(typography.display),
+    fontSize: fontSizes["3xl"],
+    fontWeight: fontWeights.bold,
+    marginBottom: spacing.xl,
+    color: colors.textPrimary,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
   },
   meta: {
-    fontSize: 13,
-    color: '#4b5563',
-    marginTop: 2,
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
   },
   row: {
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    paddingVertical: spacing.xl,
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 10,
-    marginTop: 8,
-    marginBottom: 8,
-    color: '#111827',
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
+    color: colors.textPrimary,
   },
 });

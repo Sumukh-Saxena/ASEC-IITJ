@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import { DeclineTaskRequest, Person, TaskItem } from '../api/contract';
 import { ApiError, isApiError } from '../api/errors';
@@ -41,6 +44,7 @@ export function DeclineTaskPanel({
   onDeclined,
   onReload,
 }: DeclineTaskPanelProps) {
+  const styles = useThemedStyles(createStyles);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -171,41 +175,41 @@ export function DeclineTaskPanel({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
-    backgroundColor: '#fef2f2',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 16,
-    gap: 8,
+    backgroundColor: colors.destructiveLight,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    marginBottom: spacing["3xl"],
+    gap: spacing.md,
   },
   help: {
-    color: '#7f1d1d',
-    fontSize: 13,
+    color: colors.destructiveDeep,
+    fontSize: fontSizes.sm,
   },
   label: {
-    color: '#374151',
-    fontSize: 13,
-    fontWeight: '600',
+    color: colors.textSecondary,
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.semibold,
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 10,
-    backgroundColor: '#ffffff',
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    backgroundColor: colors.surface,
     minHeight: 72,
-    fontSize: 15,
+    fontSize: fontSizes.base,
   },
   counter: {
-    color: '#6b7280',
-    fontSize: 12,
+    color: colors.textSubtle,
+    fontSize: fontSizes.xs,
     alignSelf: 'flex-end',
   },
   form: {
-    gap: 8,
+    gap: spacing.md,
   },
   error: {
-    color: '#b91c1c',
+    color: colors.destructive,
   },
 });

@@ -18,6 +18,7 @@ export interface DelegationsApi {
 
 function isDelegation(item: unknown): item is TaskDelegation {
   return isRecord(item) && isNumber(item.id) && isNumber(item.task_id) &&
+    (item.original_assignee_id === undefined || isNumber(item.original_assignee_id)) &&
     isNullableNumber(item.parent_delegation_id) && isNumber(item.delegated_by_person_id) &&
     isNumber(item.delegated_to_person_id) && isString(item.delegated_by_name) &&
     isString(item.delegated_to_name) && isString(item.agreement) && isString(item.work_status) &&

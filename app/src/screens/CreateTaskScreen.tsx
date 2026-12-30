@@ -1,13 +1,8 @@
+import { useThemedStyles, useTheme } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import {
   AhSummary,
@@ -17,10 +12,11 @@ import {
   VerticalSummary,
 } from '../api/contract';
 import { ApiError } from '../api/errors';
+import { RecipientSearch, useRecipientSearch } from '../components/RecipientSearch';
 import { Button } from '../components/Button';
 import { DashboardApi } from '../dashboard/dashboardApi';
 import { TasksApi } from '../tasks/tasksApi';
-import { spacing } from '../theme/tokens';
+
 import { messageForApiError } from './messages';
 import { ScreenState } from './ScreenState';
 
@@ -39,6 +35,9 @@ export function CreateTaskScreen({
   getToken,
   onCreated,
 }: CreateTaskScreenProps) {
+  const styles = useThemedStyles(createStyles);
+  const recipientSearch = useRecipientSearch();
+  const { colors } = useTheme();
   const [volunteers, setVolunteers] = useState<Person[]>([]);
   const [ownAhs, setOwnAhs] = useState<Person[]>([]);
   const [verticalAhs, setVerticalAhs] = useState<AhSummary[]>([]);
@@ -318,7 +317,17 @@ export function CreateTaskScreen({
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <Text style={styles.label}>Description</Text>
+      <TextInput
+        testID="create-task-description"
+        value={description}
+        onChangeText={setDescription}
+        placeholder="What needs to be done?"
+        multiline
+        style={styles.input}
+      />
+
       <Text style={styles.label}>Vertical</Text>
       <View style={styles.chipRow}>
         {me.vertical_ids.map((vid) => {
@@ -334,7 +343,7 @@ export function CreateTaskScreen({
               <Text
                 style={[styles.chipText, selected ? styles.chipTextSelected : null]}
               >
-                Vertical {vid}
+                {verticals.find((item) => item.id === vid)?.name ?? `Vertical ${vid}`}
               </Text>
             </Pressable>
           );
@@ -429,26 +438,18 @@ export function CreateTaskScreen({
         </>
       ) : null}
 
-      <Text style={styles.label}>Description</Text>
-      <TextInput
-        testID="create-task-description"
-        value={description}
-        onChangeText={setDescription}
-        placeholder="What needs to be done?"
-        multiline
-        style={styles.input}
-      />
 
+      {(isCrossVertical || mode === 'EXPLICIT') && <RecipientSearch {...recipientSearch} />}
       {isCrossVertical ? (
         <>
           <Text style={styles.label}>
             {isHead ? 'Assign to Relevant Heads' : 'Responsible AHs'}
           </Text>
           {ahLoading ? (
-            <ActivityIndicator color="#1f2937" />
+            <ActivityIndicator color={colors.neutral} />
           ) : (
             <View style={styles.chipRow}>
-              {(isHead ? verticalHeads : verticalAhs).map((target) => {
+              {(isHead ? verticalHeads : verticalAhs).filter((target) => recipientSearch.matches(target.name)).map((target) => {
                 const selected = selectedIds.includes(target.person_id);
                 return (
                   <Pressable
@@ -498,7 +499,7 @@ export function CreateTaskScreen({
             <>
               <Text style={styles.label}>AHs in your vertical</Text>
               <View style={styles.chipRow}>
-                {ownAhOptions.map((ah) => {
+                {ownAhOptions.filter((ah) => recipientSearch.matches(ah.name)).map((ah) => {
                   const selected = selectedIds.includes(ah.id);
                   return (
                     <Pressable
@@ -523,7 +524,7 @@ export function CreateTaskScreen({
           ) : null}
           <Text style={styles.label}>Volunteers</Text>
           <View style={styles.chipRow}>
-            {volunteers.map((v) => {
+            {volunteers.filter((v) => recipientSearch.matches(v.name)).map((v) => {
               const selected = selectedIds.includes(v.id);
               return (
                 <Pressable
@@ -577,68 +578,68 @@ export function CreateTaskScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
-    padding: 20,
-    backgroundColor: '#ffffff',
+    padding: spacing["4xl"],
+    backgroundColor: colors.surface,
     flexGrow: 1,
   },
   label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#374151',
-    marginTop: 14,
-    marginBottom: 6,
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.semibold,
+    color: colors.textSecondary,
+    marginTop: spacing["2xl"],
+    marginBottom: spacing.sm,
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    color: '#111827',
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    fontSize: fontSizes.lg,
+    color: colors.textPrimary,
   },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: spacing.md,
   },
-  chip: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 16,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    backgroundColor: '#f9fafb',
+  chip: { minHeight: 48, justifyContent: 'center',
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.lg,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing["2xl"],
+    backgroundColor: colors.surfaceMuted,
   },
   chipSelected: {
-    backgroundColor: '#1f2937',
-    borderColor: '#1f2937',
+    backgroundColor: colors.neutral,
+    borderColor: colors.neutral,
   },
   chipText: {
-    color: '#111827',
-    fontSize: 14,
+    color: colors.textPrimary,
+    fontSize: fontSizes.md,
   },
   chipTextSelected: {
-    color: '#ffffff',
-    fontWeight: '600',
+    color: colors.surface,
+    fontWeight: fontWeights.semibold,
   },
   errorText: {
-    color: '#b91c1c',
-    marginTop: 12,
-    fontSize: 14,
+    color: colors.destructive,
+    marginTop: spacing.xl,
+    fontSize: fontSizes.md,
   },
   retryText: {
-    color: '#1d4ed8',
-    marginTop: 8,
-    fontSize: 14,
-    fontWeight: '600',
+    color: colors.primary,
+    marginTop: spacing.md,
+    fontSize: fontSizes.md,
+    fontWeight: fontWeights.semibold,
   },
   successText: {
-    color: '#166534',
-    marginTop: 12,
-    fontSize: 15,
-    fontWeight: '600',
+    color: colors.success,
+    marginTop: spacing.xl,
+    fontSize: fontSizes.base,
+    fontWeight: fontWeights.semibold,
   },
   submitButton: {
     marginTop: spacing['5xl'],

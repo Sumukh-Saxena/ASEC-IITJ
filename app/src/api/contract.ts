@@ -292,6 +292,7 @@ export interface DelegationCandidate {
 export interface TaskDelegation {
   id: number;
   task_id: number;
+  original_assignee_id?: number;
   parent_delegation_id: number | null;
   delegated_by_person_id: number;
   delegated_by_name: string;

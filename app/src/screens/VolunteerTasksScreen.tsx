@@ -1,13 +1,10 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { TaskItem } from '../api/contract';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
+import { TaskItem, VerticalSummary } from '../api/contract';
+import { filterTaskRows, TaskRow, TaskRowFilters, useTaskRowFilters } from '../components/TaskRow';
 import { ApiError } from '../api/errors';
 import { DashboardApi } from '../dashboard/dashboardApi';
 import {
@@ -21,6 +18,8 @@ export interface VolunteerTasksScreenProps {
   mode: 'myTasks' | 'openTasks';
   api: DashboardApi;
   getToken: () => Promise<string | null>;
+  verticals?: VerticalSummary[];
+  refreshKey?: number;
   onSelectTask: (taskId: number) => void;
 }
 
@@ -29,7 +28,11 @@ export function VolunteerTasksScreen({
   api,
   getToken,
   onSelectTask,
+  verticals,
+  refreshKey,
 }: VolunteerTasksScreenProps) {
+  const styles = useThemedStyles(createStyles);
+  const filters = useTaskRowFilters();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -66,7 +69,7 @@ export function VolunteerTasksScreen({
 
   useEffect(() => {
     load(false).catch(() => undefined);
-  }, [load]);
+  }, [load, refreshKey]);
 
   if (loading && tasks.length === 0) {
     return <ScreenState status="loading" />;
@@ -84,19 +87,9 @@ export function VolunteerTasksScreen({
     );
   }
 
-  if (tasks.length === 0) {
-    return (
-      <ScreenState
-        status="empty"
-        emptyMessage={
-          mode === 'myTasks' ? NO_MY_TASKS_MESSAGE : NO_OPEN_TASKS_MESSAGE
-        }
-      />
-    );
-  }
-
   return (
     <View style={styles.container}>
+      {error ? <Text accessibilityRole="alert">Could not refresh. Showing saved tasks.</Text> : null}
       {hasMore ? (
         <Text testID="list-limit-note" style={styles.limitNote}>
           {FIRST_50_LIMIT_MESSAGE}
@@ -104,7 +97,11 @@ export function VolunteerTasksScreen({
       ) : null}
       <FlatList
         testID="volunteer-tasks-list"
-        data={tasks}
+        data={filterTaskRows(tasks, filters.search, filters.filter)}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={<TaskRowFilters {...filters} />}
+        ListEmptyComponent={<ScreenState status="empty" emptyMessage={tasks.length
+          ? 'No matching loaded tasks.' : mode === 'myTasks' ? NO_MY_TASKS_MESSAGE : NO_OPEN_TASKS_MESSAGE} />}
         keyExtractor={(item) => String(item.id)}
         refreshControl={
           <RefreshControl
@@ -115,50 +112,42 @@ export function VolunteerTasksScreen({
           />
         }
         renderItem={({ item }) => (
-          <Pressable
-            testID={`task-row-${item.id}`}
-            accessibilityRole="button"
-            onPress={() => onSelectTask(item.id)}
-            style={styles.row}
-          >
-            <Text style={styles.title}>{item.description}</Text>
-            <Text style={styles.meta}>
-              {item.my_assignment
-                ? `${item.my_assignment.agreement} · ${item.my_assignment.work_status}`
-                : `${item.assignment_mode} · Accepted ${item.accepted_count}`}
-            </Text>
-          </Pressable>
+          <TaskRow task={item} testID={`task-row-${item.id}`} verticals={verticals}
+            status={item.cancellation === 'CANCELLED' ? 'Cancelled' : item.my_assignment
+              ? `${item.my_assignment.agreement} · ${item.my_assignment.work_status}`
+              : `${item.assignment_mode} · Accepted ${item.accepted_count}`}
+            onPress={() => onSelectTask(item.id)} />
         )}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   limitNote: {
-    color: '#92400e',
-    backgroundColor: '#fef3c7',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 13,
+    color: colors.warning,
+    backgroundColor: colors.warningLight,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    fontSize: fontSizes.sm,
   },
   row: {
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    padding: spacing["3xl"],
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
   },
   meta: {
-    fontSize: 13,
-    color: '#4b5563',
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
   },
 });

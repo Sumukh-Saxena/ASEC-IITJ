@@ -1,12 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, Text } from '../theme/controls';
 import { TaskProgress } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { DashboardApi } from '../dashboard/dashboardApi';
@@ -24,6 +20,7 @@ export function AhCreatedTasksScreen({
   getToken,
   onSelectTask,
 }: AhCreatedTasksScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [items, setItems] = useState<TaskProgress[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -118,31 +115,31 @@ export function AhCreatedTasksScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   limitNote: {
-    color: '#92400e',
-    backgroundColor: '#fef3c7',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 13,
+    color: colors.warning,
+    backgroundColor: colors.warningLight,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.md,
+    fontSize: fontSizes.sm,
   },
   row: {
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    padding: spacing["3xl"],
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
   },
   meta: {
-    fontSize: 13,
-    color: '#4b5563',
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
   },
 });

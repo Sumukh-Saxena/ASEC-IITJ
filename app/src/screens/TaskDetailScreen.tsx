@@ -1,5 +1,9 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import { Person, TaskItem, TaskScope } from '../api/contract';
 import { ApiError, isApiError } from '../api/errors';
@@ -33,10 +37,13 @@ export function TaskDetailScreen({
   onDone,
   scope,
 }: TaskDetailScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [task, setTask] = useState<TaskItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [completionBlock, setCompletionBlock] = useState<boolean | null>(null);
+  const checksDelegation = Boolean(api.delegations && me && ['fc', 'fco', 'head', 'ah'].includes(me.role.trim().toLowerCase()));
   const [busy, setBusy] = useState(false);
   const [confirmingDeny, setConfirmingDeny] = useState(false);
   const inFlightRef = useRef(false);
@@ -64,7 +71,7 @@ export function TaskDetailScreen({
   }, [load]);
 
   const runAction = async (action: ActionKind) => {
-    if (inFlightRef.current) {
+    if (inFlightRef.current || (action === 'complete' && checksDelegation && completionBlock !== false)) {
       return;
     }
     inFlightRef.current = true;
@@ -152,22 +159,14 @@ export function TaskDetailScreen({
       : String(task.people_needed);
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.description}>{task.description}</Text>
+      {task.cancellation === 'CANCELLED' && <Text style={styles.value}>Cancelled</Text>}
+      {task.approval_state === 'PENDING' && <Text style={styles.value}>Awaiting approval</Text>}
+      {task.approval_state === 'DENIED' && <Text style={styles.value}>Approval denied</Text>}
 
       <View style={styles.card}>
-        {task.assignment_mode !== 'EXPLICIT' ? (
-          <>
-            <Text style={styles.label}>Accepted / Needed</Text>
-            <Text style={styles.value}>
-              {task.accepted_count} / {neededLabel}
-            </Text>
-          </>
-        ) : null}
-
-        <Text style={styles.label}>Completed</Text>
-        <Text style={styles.value}>{task.completed_count}</Text>
-
         <Text style={styles.label}>My Assignment</Text>
         <Text style={styles.value}>
           {task.my_assignment
@@ -182,6 +181,20 @@ export function TaskDetailScreen({
             </Text>
           </>
         ) : null}
+        {task.responsible_vertical_id !== null && <Text style={styles.value}>Responsible vertical {task.responsible_vertical_id}</Text>}
+
+        {task.assignment_mode !== 'EXPLICIT' ? (
+          <>
+            <Text style={styles.label}>Accepted / Needed</Text>
+            <Text style={styles.value}>
+              {task.accepted_count} / {neededLabel}
+            </Text>
+          </>
+        ) : null}
+
+        <Text style={styles.label}>Completed</Text>
+        <Text style={styles.value}>{task.completed_count}</Text>
+
       </View>
 
       {actionMessage ? (
@@ -216,17 +229,6 @@ export function TaskDetailScreen({
       />
 
       <View style={styles.buttons}>
-        {actions.canAccept ? (
-          <Button
-            testID="task-action-accept"
-            label="Accept"
-            loading={busy}
-            onPress={() => {
-              runAction('accept').catch(() => undefined);
-            }}
-          />
-        ) : null}
-
         {actions.canDeny && !confirmingDeny ? (
           <Button
             label="Deny"
@@ -260,6 +262,22 @@ export function TaskDetailScreen({
           </View>
         ) : null}
 
+      </View>
+      {me && api.delegations ? <TaskDelegationPanel task={task} me={me} api={api.delegations} getToken={getToken} onCompletionBlock={checksDelegation ? setCompletionBlock : undefined} /> : null}
+      </ScrollView>
+      {(actions.canAccept || actions.canClaim || actions.canStart || actions.canComplete) && (
+        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.footer}>
+        {actions.canAccept ? (
+          <Button
+            testID="task-action-accept"
+            label="Accept"
+            loading={busy}
+            onPress={() => {
+              runAction('accept').catch(() => undefined);
+            }}
+          />
+        ) : null}
+
         {actions.canClaim && (me === null || me.role.trim().toLowerCase() === 'volunteer') ? (
           <Button
             label="Claim"
@@ -283,71 +301,77 @@ export function TaskDetailScreen({
         {actions.canComplete ? (
           <Button
             label="Complete"
-            disabled={busy}
+            disabled={busy || (checksDelegation && completionBlock !== false)}
             onPress={() => {
               runAction('complete').catch(() => undefined);
             }}
           />
         ) : null}
-      </View>
-      {me && api.delegations ? <TaskDelegationPanel task={task} me={me} api={api.delegations} getToken={getToken} /> : null}
-    </ScrollView>
+          {actions.canComplete && checksDelegation && completionBlock !== false && (
+            <Text style={styles.label}>{completionBlock ? 'Downstream work is still open.' : 'Checking delegated work before completion.'}</Text>
+          )}
+        </SafeAreaView>
+      )}
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, fontWeights }: ThemeSchema) => StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.surface },
+  footer: { backgroundColor: colors.raised, paddingHorizontal: spacing["3xl"], paddingVertical: spacing.md },
   container: {
-    padding: 20,
-    backgroundColor: '#ffffff',
+    padding: spacing["4xl"],
+    backgroundColor: colors.surface,
     flexGrow: 1,
   },
   description: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 16,
+    fontSize: fontSizes["4xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing["3xl"],
   },
   card: {
-    backgroundColor: '#f9fafb',
-    borderRadius: 8,
-    padding: 16,
-    marginBottom: 16,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radii.md,
+    padding: spacing["3xl"],
+    marginBottom: spacing["3xl"],
   },
   label: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#6b7280',
+    fontSize: fontSizes.xs,
+    fontWeight: fontWeights.semibold,
+    color: colors.textSubtle,
     textTransform: 'uppercase',
-    marginTop: 8,
+    marginTop: spacing.md,
   },
   value: {
-    fontSize: 16,
-    color: '#111827',
-    marginTop: 2,
+    fontSize: fontSizes.lg,
+    color: colors.textPrimary,
+    marginTop: spacing.xs,
   },
   banner: {
-    backgroundColor: '#fef3c7',
-    color: '#92400e',
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 16,
-    fontSize: 14,
+    backgroundColor: colors.warningLight,
+    color: colors.warning,
+    padding: spacing.xl,
+    borderRadius: radii.md,
+    marginBottom: spacing["3xl"],
+    fontSize: fontSizes.md,
   },
   buttons: {
-    gap: 12,
+    gap: spacing.xl,
   },
   confirmBox: {
-    backgroundColor: '#fef2f2',
-    borderRadius: 8,
-    padding: 12,
-    gap: 10,
+    backgroundColor: colors.destructiveLight,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    gap: spacing.lg,
   },
   confirmText: {
-    fontSize: 14,
-    color: '#991b1b',
+    fontSize: fontSizes.md,
+    color: colors.destructiveDark,
   },
   confirmRow: {
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
+    gap: spacing.lg,
   },
 });

@@ -1,12 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useEffect, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, Text, TextInput } from '../theme/controls';
 import { VerticalMember, VerticalSummary } from '../api/contract';
 import { newIdempotencyKey } from '../api/client';
 import { Button } from '../components/Button';
@@ -34,6 +30,7 @@ export function CreateFcoTaskScreen({
   verticals,
   onCreated,
 }: CreateFcoTaskScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [selectedVerticalId, setSelectedVerticalId] = useState<number>(
     verticals[0]?.id ?? 0,
   );
@@ -165,12 +162,22 @@ export function CreateFcoTaskScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Assign Vertical Task (FCO)</Text>
       <Text style={styles.note}>
         Heads of the selected vertical are notified and cannot edit, reassign,
         or cancel FCO-created tasks.
       </Text>
+
+      <Text style={styles.label}>Description</Text>
+      <TextInput
+        accessibilityLabel="Task description"
+        multiline
+        onChangeText={setDescription}
+        placeholder="Describe the task"
+        style={[styles.input, styles.multiline]}
+        value={description}
+      />
 
       <Text style={styles.label}>Vertical</Text>
       <View style={styles.rowWrap}>
@@ -196,22 +203,13 @@ export function CreateFcoTaskScreen({
         </View>
         <View style={styles.chip}>
           <Button
-            label="Explicit (AH/volunteers)"
+            label="Explicit"
             variant={mode === 'EXPLICIT' ? 'primary' : 'secondary'}
             onPress={() => setMode('EXPLICIT')}
           />
         </View>
       </View>
 
-      <Text style={styles.label}>Description</Text>
-      <TextInput
-        accessibilityLabel="Task description"
-        multiline
-        onChangeText={setDescription}
-        placeholder="Describe the task"
-        style={[styles.input, styles.multiline]}
-        value={description}
-      />
 
       {mode === 'OPEN' ? (
         <>
@@ -246,7 +244,7 @@ export function CreateFcoTaskScreen({
               {membersError}
             </Text>
           ) : filteredMembers.length === 0 ? (
-            <Text style={styles.note}>No matching AHs or volunteers.</Text>
+            <Text style={styles.note}>No matching eligible members.</Text>
           ) : (
             <View style={styles.pickerList}>
               {filteredMembers.map((member) => {
@@ -287,40 +285,40 @@ export function CreateFcoTaskScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 16, backgroundColor: '#ffffff' },
-  title: { fontSize: 22, fontWeight: '700', color: '#111827', marginBottom: 8 },
-  note: { fontSize: 13, color: '#4b5563', marginBottom: 16 },
-  label: { fontSize: 14, fontWeight: '600', color: '#111827', marginTop: 12, marginBottom: 6 },
-  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { marginRight: 8, marginBottom: 8 },
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { padding: spacing["3xl"], backgroundColor: colors.surface },
+  title: { fontSize: fontSizes["4xl"], fontWeight: fontWeights.bold, color: colors.textPrimary, marginBottom: spacing.md },
+  note: { fontSize: fontSizes.sm, color: colors.textMuted, marginBottom: spacing["3xl"] },
+  label: { fontSize: fontSizes.md, fontWeight: fontWeights.semibold, color: colors.textPrimary, marginTop: spacing.xl, marginBottom: spacing.sm },
+  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  chip: { marginRight: spacing.md, marginBottom: spacing.md },
   input: {
-    borderWidth: 1,
-    borderColor: '#9ca3af',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: '#111827',
-    marginBottom: 12,
+    borderWidth: borders.standard,
+    borderColor: colors.borderStrong,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+    fontSize: fontSizes.base,
+    color: colors.textPrimary,
+    marginBottom: spacing.xl,
   },
   multiline: { minHeight: 88, textAlignVertical: 'top' },
   pickerList: {
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    borderRadius: 8,
-    marginBottom: 12,
+    borderWidth: borders.standard,
+    borderColor: colors.borderLight,
+    borderRadius: radii.md,
+    marginBottom: spacing.xl,
   },
-  pickerRow: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f3f4f6',
+  pickerRow: { minHeight: 48, justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.surfaceSubtle,
   },
   pickerRowSelected: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: colors.primaryLight,
   },
-  pickerName: { fontSize: 15, fontWeight: '600', color: '#111827' },
-  pickerRoll: { fontSize: 13, color: '#4b5563', marginTop: 2 },
-  error: { color: '#b91c1c', fontSize: 14, marginBottom: 12 },
+  pickerName: { fontSize: fontSizes.base, fontWeight: fontWeights.semibold, color: colors.textPrimary },
+  pickerRoll: { fontSize: fontSizes.sm, color: colors.textMuted, marginTop: spacing.xs },
+  error: { color: colors.destructive, fontSize: fontSizes.md, marginBottom: spacing.xl },
 });
