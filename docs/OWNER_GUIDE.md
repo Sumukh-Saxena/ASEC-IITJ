@@ -52,6 +52,10 @@ Register the command after importing the verticals. Use the [Caddy example](../d
 
 Transfer `D:\ASEC-Local\artifacts\asec-release.apk` privately and open it to install normally. Verify the checksum before distributing it. Both modes use package `com.asec.app`. Rebuild after changing the embedded HTTPS endpoint, Firebase/Google client settings, or Android code.
 
+To change the appearance bundled in the same release, edit `defaultTheme` in [`app/src/theme/festivalAppearance.ts`](../app/src/theme/festivalAppearance.ts) and rebuild with the command above. Put replacement presets and art through the [festival appearance checks](FESTIVAL_APPEARANCE.md) before distribution. On a handset, choose **Settings → Appearance → Reset to festival default** to verify the newly embedded default if a local preference already exists.
+
+For an authorized USB-connected handset, install an upgrade with `adb install -r D:\ASEC-Local\artifacts\asec-release.apk`.
+
 ## 5. Verify with one phone
 
 1. Sign in as each roster role in turn. Check the permitted views and operations. Sign out between accounts and check that the prior account’s tasks disappear.
@@ -60,6 +64,21 @@ Transfer `D:\ASEC-Local\artifacts\asec-release.apk` privately and open it to ins
 4. Open the native dialer from an authorized contact and check the number before dismissing it. Interrupt connectivity, reconnect, and verify that new requests work. Stop and start Testing and check saved work and notification recovery.
 
 The laptop and one phone can test sequential role changes and individual pushes. Simultaneous receivers, overlapping sessions across phones, and approval races need additional devices or users.
+
+For the workspace release, repeat the role navigation check with Isekai Shift, ASEC Classic, and Circuit. Try a small screen and increased Android display and font sizes. Verify that the keyboard leaves forms and submit controls usable, Back returns from a task or person to the prior list position, and tap targets open the intended destination or dialer. Test a notification tap from each app state, then switch a theme, restart, and reset it to the festival default. Verify the seventh version tap opens the Developer’s Log when enabled.
+
+### Find the previous screens in the workspace
+
+| Previous screen or entry point | Current entry point |
+|---|---|
+| Home | Volunteer opens **Tasks · Inbox**. AH opens **Tasks · Team · Inbox**. Head, FC, and FCO open **Tasks · Team · Overview · Inbox**. Admin opens **System · Inbox**. |
+| My Tasks, Open Tasks, Created Tasks, Work List, Festival Tasks, Tasks from FC | **Tasks** shows the role’s assigned, open, created, and delegated work. Tap a row to open the appropriate detail. The list search covers the loaded results, and canonical work keeps its page controls. |
+| Create Task, Assign Vertical Task, Assign Festival Task | **Tasks → Create Task** opens the existing workflow for the signed-in role. Verify explicit and open assignment, cross-vertical requests, and the existing recipient choices wherever eligible. |
+| My Team, Organization Directory, Heads Directory, AH Contacts | **Team** opens the reporting hierarchy. A member page shows assigned tasks before subordinate members. AH management includes Add Volunteer, member removal and leave requests. |
+| Vertical Overview, Festival Overview, Coordination | **Overview** shows authorized progress and scoped links. FCO can open cross-vertical tracking and escalations directly. |
+| Approvals, Escalations, Leave Requests | **Inbox → Action required** opens the applicable queues. Approval and escalation history remains available. Confirm that a status change or reading an update does not substitute for an explicit decision. |
+| Notifications, Announcements, Compose, Sent | **Inbox → Updates** and **Inbox → Announcements**. Verify unread counts independently of pending approvals, plus push deep links and authorized announcement composition. |
+| Admin Dashboard, Settings, Discord and phone setup | **System** opens the Admin dashboard. Settings opens from the workspace header. Google sign-in, consent, optional Discord linking and volunteer phone entry precede the workspace when applicable. |
 
 ## 6. Verify with a small group
 
