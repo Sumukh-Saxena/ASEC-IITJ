@@ -1,12 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { BackHandler, FlatList, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, Text, TextInput } from '../theme/controls';
 import { TeamMember, VerticalSummary } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { Button } from '../components/Button';
@@ -22,16 +18,36 @@ export function TeamScreen({
   role,
   verticalIds = [],
   verticals = [],
+  initialVerticalId,
+  backEnabled = true,
+  leaveOnly = false,
+  onLeaveDecision,
+  onOpenLeaveRequests,
+  onOpenPerson,
+  refreshKey,
 }: {
   api: TeamApi;
   getToken: () => Promise<string | null>;
   role: string;
   verticalIds?: number[];
   verticals?: VerticalSummary[];
+  initialVerticalId?: number;
+  backEnabled?: boolean;
+  leaveOnly?: boolean;
+  onLeaveDecision?: () => void;
+  onOpenLeaveRequests?: () => void;
+  onOpenPerson?: (person: TeamMember, verticalId?: number, verticalName?: string) => void;
+  refreshKey?: number;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequestItem[]>([]);
   const [path, setPath] = useState<TeamMember[]>([]);
+  const [search, setSearch] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [memberActionsId, setMemberActionsId] = useState<number | null>(null);
+  const loadVersion = useRef(0);
+  const mutation = useRef(false);
   const selectedPerson = path[path.length - 1];
   const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,7 +62,7 @@ export function TeamScreen({
   const [newName, setNewName] = useState('');
   const [newRoll, setNewRoll] = useState('');
   const [selectedVerticalId, setSelectedVerticalId] = useState<number>(
-    verticalIds[0] ?? 0,
+    initialVerticalId ?? verticalIds[0] ?? 0,
   );
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
@@ -57,29 +73,41 @@ export function TeamScreen({
   const directoryVertical = selectedVerticalId || (isOrg ? verticals[0]?.id : undefined);
 
   const load = useCallback(async () => {
+    const version = ++loadVersion.current;
     setLoading(true);
     setError(null);
     try {
       const token = await getToken();
       if (!token) throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
-      const response = directoryVertical
-        ? await api.overview(token, directoryVertical)
-        : await api.overview(token);
-      setMembers(response.members);
-      if (isAh && api.listLeaveRequests) {
-        const lr = await api.listLeaveRequests(token);
-        setLeaveRequests(lr.leave_requests);
+      if (leaveOnly && isAh && api.listLeaveRequests) {
+        const response = await api.listLeaveRequests(token);
+        if (version === loadVersion.current) setLeaveRequests(response.leave_requests);
+      } else {
+        const response = directoryVertical
+          ? await api.overview(token, directoryVertical)
+          : await api.overview(token);
+        if (version === loadVersion.current) setMembers(response.members);
       }
     } catch (caught) {
-      setError(caught);
+      if (version === loadVersion.current) setError(caught);
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
-  }, [api, getToken, isAh, directoryVertical]);
+  }, [api, getToken, isAh, directoryVertical, leaveOnly]);
 
   useEffect(() => {
     load().catch(() => undefined);
-  }, [load]);
+    return () => { loadVersion.current += 1; };
+  }, [load, refreshKey]);
+
+  useEffect(() => {
+    if (!backEnabled || !selectedPerson) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPath((previous) => previous.slice(0, -1));
+      return true;
+    });
+    return () => subscription.remove();
+  }, [backEnabled, selectedPerson]);
 
   const handleAddVolunteer = async () => {
     if (!api.addVolunteer) return;
@@ -98,6 +126,8 @@ export function TeamScreen({
       setActionMessage('No vertical available.');
       return;
     }
+    if (mutation.current) return;
+    mutation.current = true;
     setActionBusy(true);
     setActionMessage(null);
     try {
@@ -110,6 +140,7 @@ export function TeamScreen({
       });
       setNewName('');
       setNewRoll('');
+      setAdding(false);
       setActionMessage(
         res.attached_existing
           ? `Attached existing volunteer: ${res.name}`
@@ -119,6 +150,7 @@ export function TeamScreen({
     } catch (caught) {
       setActionMessage(messageForApiError(caught));
     } finally {
+      mutation.current = false;
       setActionBusy(false);
     }
   };
@@ -127,6 +159,8 @@ export function TeamScreen({
     if (!api.removeVolunteer) return;
     const vid = selectedVerticalId || verticalIds[0] || 0;
     if (!vid) return;
+    if (mutation.current) return;
+    mutation.current = true;
     setActionBusy(true);
     setActionMessage(null);
     try {
@@ -134,11 +168,13 @@ export function TeamScreen({
       if (!token) throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
       await api.removeVolunteer(token, personId, vid);
       setConfirmRemoveId(null);
+      setMemberActionsId(null);
       setActionMessage('Volunteer removed from vertical.');
       await load();
     } catch (caught) {
       setActionMessage(messageForApiError(caught));
     } finally {
+      mutation.current = false;
       setActionBusy(false);
     }
   };
@@ -148,17 +184,21 @@ export function TeamScreen({
     decision: 'APPROVED' | 'DECLINED',
   ) => {
     if (!api.decideLeaveRequest) return;
+    if (mutation.current) return;
+    mutation.current = true;
     setActionBusy(true);
     setActionMessage(null);
     try {
       const token = await getToken();
       if (!token) throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
       await api.decideLeaveRequest(token, requestId, decision);
+      onLeaveDecision?.();
       setActionMessage(`Leave request ${decision.toLowerCase()}.`);
       await load();
     } catch (caught) {
       setActionMessage(messageForApiError(caught));
     } finally {
+      mutation.current = false;
       setActionBusy(false);
     }
   };
@@ -191,23 +231,33 @@ export function TeamScreen({
   return (
     <View style={styles.container}>
       <Text style={styles.heading}>
-        {isOrg ? 'Organization directory' : isHead ? 'AHs in your vertical' : 'Your volunteers'}
+        {leaveOnly ? 'Pending leave requests' : isOrg ? 'Organization directory' : isHead ? 'AHs in your vertical' : 'Your volunteers'}
       </Text>
-      {isOrg || verticalIds.length > 1 ? (
+      {!leaveOnly && (isOrg || verticalIds.length > 1) ? (
         <View style={styles.rowWrap}>
           {verticals.filter((vertical) => isOrg || verticalIds.includes(vertical.id)).map((vertical) => (
             <Button
               key={vertical.id}
               label={vertical.name}
               variant={directoryVertical === vertical.id ? 'primary' : 'secondary'}
-              onPress={() => setSelectedVerticalId(vertical.id)}
+              onPress={() => { setSearch(''); setMemberActionsId(null); setConfirmRemoveId(null); setSelectedVerticalId(vertical.id); }}
             />
           ))}
         </View>
       ) : null}
 
-      {isAh && api.addVolunteer ? (
-        <View style={styles.addCard}>
+      {!leaveOnly && isAh && api.addVolunteer && (
+        <Button label="Add Volunteer" variant="secondary" onPress={() => { setActionMessage(null); setAdding(true); }} />
+      )}
+      {!leaveOnly && isAh && onOpenLeaveRequests && (
+        <Button label="Leave requests" variant="secondary" onPress={onOpenLeaveRequests} />
+      )}
+      {!leaveOnly && <TextInput accessibilityLabel="Search loaded team members" placeholder="Search team"
+        style={styles.input} value={search} onChangeText={setSearch} />}
+      {!adding && actionMessage && <Text style={styles.actionMsg} accessibilityRole="alert">{actionMessage}</Text>}
+      {adding ? (
+        <Modal onRequestClose={() => { if (!actionBusy) setAdding(false); }}>
+        <ScrollView style={styles.container} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.addCard}>
           <Text style={styles.cardTitle}>Add volunteer</Text>
           <TextInput
             accessibilityLabel="Volunteer name"
@@ -232,13 +282,14 @@ export function TeamScreen({
           {actionMessage ? (
             <Text style={styles.actionMsg}>{actionMessage}</Text>
           ) : null}
-        </View>
+          <Button label="Back to Team" variant="secondary" disabled={actionBusy} onPress={() => setAdding(false)} />
+        </ScrollView>
+        </Modal>
       ) : null}
 
-      {isAh && leaveRequests.length > 0 ? (
-        <View style={styles.addCard}>
-          <Text style={styles.cardTitle}>Pending leave requests</Text>
-          {leaveRequests.map((req) => (
+      {leaveOnly && leaveRequests.some((req) => req.status === 'PENDING') ? (
+        <ScrollView contentContainerStyle={styles.addCard}>
+          {leaveRequests.filter((req) => req.status === 'PENDING').map((req) => (
             <View key={req.id} style={styles.leaveRow}>
               <Text style={styles.name}>
                 {req.person_name} — {req.vertical_name}
@@ -265,22 +316,31 @@ export function TeamScreen({
               </View>
             </View>
           ))}
-        </View>
+        </ScrollView>
       ) : null}
 
-      {members.length === 0 ? (
+      {leaveOnly ? (leaveRequests.some((req) => req.status === 'PENDING') ? null : (
+        <ScreenState status="empty" emptyMessage="No pending leave requests." />
+      )) : members.length === 0 ? (
         <ScreenState
           status="empty"
           emptyMessage="No active team members."
         />
       ) : (
         <FlatList
-          data={members}
+          data={members.filter((member) => [member.name, member.role].some((value) =>
+            value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())))}
+          ListEmptyComponent={<ScreenState status="empty" emptyMessage="No matching team members." />}
+          refreshing={loading}
+          onRefresh={load}
           keyExtractor={(item) => String(item.person_id)}
           renderItem={({ item }) => (
               <View style={styles.row}>
                 <View style={styles.memberRow}>
-                  <Pressable accessibilityRole="button" onPress={() => setPath([item])}>
+                  <Pressable style={styles.memberLink} accessibilityRole="button" onPress={() => {
+                    if (onOpenPerson) onOpenPerson(item, directoryVertical, directoryVertical ? verticalLabel(directoryVertical) : undefined);
+                    else setPath([item]);
+                  }}>
                     <Text style={styles.name}>{item.name}</Text>
                     <Text style={styles.role}>{item.role}</Text>
                     {item.google_display_name ? (
@@ -290,7 +350,10 @@ export function TeamScreen({
                   <PersonCall name={item.name} phone={item.phone} testID={`call-member-${item.person_id}`} />
                 </View>
                 <View style={styles.rowWrap}>
-                  {isAh && api.removeVolunteer ? (
+                  {isAh && api.removeVolunteer && memberActionsId !== item.person_id && (
+                    <Button variant="secondary" label="More" accessibilityLabel={`Actions for ${item.name}`} onPress={() => setMemberActionsId(item.person_id)} />
+                  )}
+                  {isAh && api.removeVolunteer && memberActionsId === item.person_id ? (
                     confirmRemoveId === item.person_id ? (
                       <View style={styles.rowWrap}>
                         <Button
@@ -329,33 +392,34 @@ export function TeamScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff', padding: 16 },
-  heading: { fontSize: 20, fontWeight: '700', marginBottom: 12, color: '#111827' },
+const createStyles = ({ colors, radii, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { flex: 1, backgroundColor: colors.surface, padding: spacing["3xl"] },
+  memberLink: { flex: 1, minHeight: 48, justifyContent: 'center' },
+  heading: { fontFamily: fontFamily(typography.display), fontSize: fontSizes["3xl"], fontWeight: fontWeights.bold, marginBottom: spacing.xl, color: colors.textPrimary },
   addCard: {
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 12,
-    gap: 8,
+    borderWidth: borders.standard,
+    borderColor: colors.borderLight,
+    borderRadius: radii.md,
+    padding: spacing.xl,
+    marginBottom: spacing.xl,
+    gap: spacing.md,
   },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: '#111827' },
+  cardTitle: { fontSize: fontSizes.base, fontWeight: fontWeights.bold, color: colors.textPrimary },
   input: {
-    borderWidth: 1,
-    borderColor: '#9ca3af',
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 14,
-    color: '#111827',
+    borderWidth: borders.standard,
+    borderColor: colors.borderStrong,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    fontSize: fontSizes.md,
+    color: colors.textPrimary,
   },
-  actionMsg: { fontSize: 13, color: '#1d4ed8' },
-  leaveRow: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#f3f4f6', gap: 6 },
-  row: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
+  actionMsg: { fontSize: fontSizes.sm, color: colors.primary },
+  leaveRow: { paddingVertical: spacing.md, borderTopWidth: borders.standard, borderTopColor: colors.surfaceSubtle, gap: spacing.sm },
+  row: { paddingVertical: spacing["2xl"], borderBottomWidth: borders.standard, borderBottomColor: colors.borderLight },
   memberRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
-  name: { fontSize: 16, color: '#111827' },
-  role: { color: '#6b7280', marginTop: 3 },
-  meta: { color: '#4b5563', fontSize: 13, marginTop: 2 },
+  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.md },
+  name: { fontSize: fontSizes.lg, color: colors.textPrimary },
+  role: { color: colors.textSubtle, marginTop: spacing.xs },
+  meta: { color: colors.textMuted, fontSize: fontSizes.sm, marginTop: spacing.xs },
 });

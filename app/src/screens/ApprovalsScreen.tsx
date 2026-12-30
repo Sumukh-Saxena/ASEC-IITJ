@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, View } from 'react-native';
+import { Pressable, Text } from '../theme/controls';
 import { ApprovalRequest } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { StatusChip } from '../components/StatusChip';
@@ -12,13 +15,18 @@ export interface ApprovalsScreenProps {
   api: DashboardApi;
   getToken: () => Promise<string | null>;
   onSelectApproval: (requestId: number) => void;
+  pendingOnly?: boolean;
+  refreshKey?: number;
 }
 
 export function ApprovalsScreen({
   api,
   getToken,
   onSelectApproval,
+  pendingOnly = false,
+  refreshKey,
 }: ApprovalsScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [items, setItems] = useState<ApprovalRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -54,7 +62,7 @@ export function ApprovalsScreen({
 
   useEffect(() => {
     load().catch(() => undefined);
-  }, [load]);
+  }, [load, refreshKey]);
 
   if (loading && items.length === 0) {
     return <ScreenState status="loading" />;
@@ -68,13 +76,16 @@ export function ApprovalsScreen({
       />
     );
   }
-  if (items.length === 0) {
+  const visibleItems = pendingOnly ? items.filter((item) => item.decision === null) : items;
+  if (visibleItems.length === 0) {
     return <ScreenState status="empty" emptyMessage="No pending approvals." />;
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {items.map((item) => {
+    <FlatList contentContainerStyle={styles.container} data={visibleItems}
+      keyExtractor={(item) => String(item.request_id)} refreshing={loading} onRefresh={load}
+      ListHeaderComponent={error ? <Text accessibilityRole="alert" style={styles.errorText}>Could not refresh approvals. Showing saved results.</Text> : undefined}
+      renderItem={({ item }) => {
         const ageSeconds =
           item.elapsed_seconds ?? ageSecondsFromIso(item.created_at);
         return (
@@ -106,17 +117,16 @@ export function ApprovalsScreen({
             </Text>
           </Pressable>
         );
-      })}
-      {error ? <Text style={styles.errorText}>Could not refresh approvals.</Text> : null}
-    </ScrollView>
+      }}
+    />
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 20, gap: 10, backgroundColor: '#ffffff', flexGrow: 1 },
-  row: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, padding: 14 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  title: { flex: 1, color: '#111827', fontSize: 16, fontWeight: '600' },
-  detail: { color: '#4b5563', fontSize: 13, marginTop: 6 },
-  errorText: { color: '#b91c1c', marginTop: 8 },
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { padding: spacing["4xl"], gap: spacing.lg, backgroundColor: colors.surface, flexGrow: 1 },
+  row: { borderWidth: borders.standard, borderColor: colors.border, borderRadius: radii.md, padding: spacing["2xl"] },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: spacing.md },
+  title: { flex: 1, color: colors.textPrimary, fontSize: fontSizes.lg, fontWeight: fontWeights.semibold },
+  detail: { color: colors.textMuted, fontSize: fontSizes.sm, marginTop: spacing.sm },
+  errorText: { color: colors.destructive, marginTop: spacing.md },
 });

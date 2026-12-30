@@ -1,5 +1,8 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { Text } from '../theme/controls';
 import { AdminDashboardResponse } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { DashboardApi } from '../dashboard/dashboardApi';
@@ -19,6 +22,7 @@ export function AdminDashboardScreen({
   api,
   getToken,
 }: AdminDashboardScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [dashboard, setDashboard] = useState<AdminDashboardResponse | null>(
     null,
   );
@@ -65,6 +69,70 @@ export function AdminDashboardScreen({
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.heading}>Admin dashboard</Text>
 
+      <Text style={styles.section}>System</Text>
+      <Text style={styles.row}>
+        Processing: {dashboard.system.processing_paused ? 'paused' : 'active'}
+      </Text>
+      <Text style={styles.row}>
+        Delivery: {dashboard.system.delivery_paused ? 'paused' : 'active'}
+      </Text>
+      <Text style={styles.section}>Tasks</Text>
+      <Text style={styles.row}>Tasks total: {dashboard.tasks.total}</Text>
+      {Object.entries(dashboard.tasks.by_status).map(([status, count]) => (
+        <Text key={status} style={styles.row}>
+          Task status {status}: {count}
+        </Text>
+      ))}
+      {dashboard.tasks.by_vertical.map((vertical) => (
+        <React.Fragment key={vertical.vertical_id}>
+          <Text style={styles.row}>
+            Vertical {vertical.vertical_id} tasks total: {vertical.total}
+          </Text>
+          {Object.entries(vertical.by_status).map(([status, count]) => (
+            <Text
+              key={`${vertical.vertical_id}-${status}`}
+              style={styles.row}
+            >
+              Vertical {vertical.vertical_id} status {status}: {count}
+            </Text>
+          ))}
+        </React.Fragment>
+      ))}
+
+      <Text style={styles.section}>Notifications</Text>
+      <Text style={styles.row}>
+        Notifications pending: {dashboard.notifications.pending}
+      </Text>
+      <Text style={styles.row}>
+        Notifications delivered: {dashboard.notifications.delivered}
+      </Text>
+      <Text style={styles.row}>
+        Notifications retrying: {dashboard.notifications.retrying}
+      </Text>
+      <Text style={styles.row}>
+        Notifications exhausted: {dashboard.notifications.exhausted}
+      </Text>
+      <Text style={styles.row}>
+        Notifications without endpoint: {dashboard.notifications.no_endpoint}
+      </Text>
+
+      <Text accessibilityRole="header" style={styles.section}>Pipeline diagnostics</Text>
+      <Text style={styles.section}>Backlog</Text>
+      <Text style={styles.row}>
+        Unprocessed buckets: {dashboard.backlog.unprocessed_buckets}
+      </Text>
+      <Text style={styles.row}>
+        Oldest bucket age:{' '}
+        {dashboard.backlog.oldest_age_seconds === null
+          ? 'none'
+          : `${dashboard.backlog.oldest_age_seconds} seconds`}
+      </Text>
+
+      <Text style={styles.section}>Sign-in codes</Text>
+      <Text style={styles.row}>
+        Failed sign-in codes last 24h: {dashboard.otp.failed_last_24h}
+      </Text>
+
       <Text style={styles.section}>Messages</Text>
       <Text style={styles.row}>Messages total: {dashboard.messages.total}</Text>
       <Text style={styles.row}>
@@ -107,94 +175,31 @@ export function AdminDashboardScreen({
         Proposals rejected: {dashboard.proposals.rejected}
       </Text>
 
-      <Text style={styles.section}>Tasks</Text>
-      <Text style={styles.row}>Tasks total: {dashboard.tasks.total}</Text>
-      {Object.entries(dashboard.tasks.by_status).map(([status, count]) => (
-        <Text key={status} style={styles.row}>
-          Task status {status}: {count}
-        </Text>
-      ))}
-      {dashboard.tasks.by_vertical.map((vertical) => (
-        <React.Fragment key={vertical.vertical_id}>
-          <Text style={styles.row}>
-            Vertical {vertical.vertical_id} tasks total: {vertical.total}
-          </Text>
-          {Object.entries(vertical.by_status).map(([status, count]) => (
-            <Text
-              key={`${vertical.vertical_id}-${status}`}
-              style={styles.row}
-            >
-              Vertical {vertical.vertical_id} status {status}: {count}
-            </Text>
-          ))}
-        </React.Fragment>
-      ))}
-
-      <Text style={styles.section}>Notifications</Text>
-      <Text style={styles.row}>
-        Notifications pending: {dashboard.notifications.pending}
-      </Text>
-      <Text style={styles.row}>
-        Notifications delivered: {dashboard.notifications.delivered}
-      </Text>
-      <Text style={styles.row}>
-        Notifications retrying: {dashboard.notifications.retrying}
-      </Text>
-      <Text style={styles.row}>
-        Notifications exhausted: {dashboard.notifications.exhausted}
-      </Text>
-      <Text style={styles.row}>
-        Notifications without endpoint: {dashboard.notifications.no_endpoint}
-      </Text>
-
-      <Text style={styles.section}>Backlog</Text>
-      <Text style={styles.row}>
-        Unprocessed buckets: {dashboard.backlog.unprocessed_buckets}
-      </Text>
-      <Text style={styles.row}>
-        Oldest bucket age:{' '}
-        {dashboard.backlog.oldest_age_seconds === null
-          ? 'none'
-          : `${dashboard.backlog.oldest_age_seconds} seconds`}
-      </Text>
-
-      <Text style={styles.section}>Sign-in codes</Text>
-      <Text style={styles.row}>
-        Failed sign-in codes last 24h: {dashboard.otp.failed_last_24h}
-      </Text>
-
-      <Text style={styles.section}>System</Text>
-      <Text style={styles.row}>
-        Processing: {dashboard.system.processing_paused ? 'paused' : 'active'}
-      </Text>
-      <Text style={styles.row}>
-        Delivery: {dashboard.system.delivery_paused ? 'paused' : 'active'}
-      </Text>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, typography, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
-    padding: 20,
-    gap: 6,
-    backgroundColor: '#ffffff',
+    padding: spacing["4xl"],
+    gap: spacing.sm,
+    backgroundColor: colors.surface,
     flexGrow: 1,
   },
-  heading: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 8,
+  heading: { fontFamily: fontFamily(typography.display),
+    fontSize: fontSizes["4xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
+    marginBottom: spacing.md,
   },
   section: {
-    marginTop: 14,
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#111827',
+    marginTop: spacing["2xl"],
+    fontSize: fontSizes.base,
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
   },
   row: {
-    fontSize: 14,
-    color: '#374151',
+    fontSize: fontSizes.md,
+    color: colors.textSecondary,
   },
 });

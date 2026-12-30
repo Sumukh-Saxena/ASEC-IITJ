@@ -1,12 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { Pressable, Text } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import { NotificationItem } from '../api/contract';
 import { ApiError } from '../api/errors';
@@ -19,6 +15,7 @@ export interface NotificationInboxScreenProps {
   api: NotificationsApi;
   getToken: () => Promise<string | null>;
   onUnreadCountChange?: (count: number) => void;
+  refreshKey?: number;
   bannerMessage?: string | null;
   onOpenIntent?: (intent: PushRouteIntent) => void;
 }
@@ -28,26 +25,28 @@ export function NotificationInboxScreen({
   getToken,
   onUnreadCountChange,
   bannerMessage,
+  refreshKey,
   onOpenIntent,
 }: NotificationInboxScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const loadVersion = useRef(0);
   const inFlightRef = useRef<Set<number>>(new Set());
   const keysRef = useRef<Map<number, string>>(new Map());
 
-  const updateUnread = useCallback(
-    (list: NotificationItem[]) => {
-      onUnreadCountChange?.(list.filter((n) => n.read_at === null).length);
-    },
-    [onUnreadCountChange],
-  );
+  useEffect(() => {
+    if (loaded) onUnreadCountChange?.(items.filter((item) => item.read_at === null).length);
+  }, [items, loaded, onUnreadCountChange]);
 
   const load = useCallback(
     async (isRefresh = false) => {
+      const version = ++loadVersion.current;
       if (isRefresh) {
         setRefreshing(true);
       } else {
@@ -60,21 +59,24 @@ export function NotificationInboxScreen({
           throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
         }
         const res = await api.list(token, filter === 'unread');
+        if (version !== loadVersion.current) return;
         setItems(res.notifications);
-        updateUnread(res.notifications);
+        setLoaded(true);
       } catch (error) {
-        setLoadError(error);
+        if (version === loadVersion.current) setLoadError(error);
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (version === loadVersion.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [api, filter, getToken, updateUnread],
+    [api, filter, getToken],
   );
 
   useEffect(() => {
     load(false).catch(() => undefined);
-  }, [load]);
+  }, [load, refreshKey]);
 
   const handlePress = async (item: NotificationItem) => {
     if (inFlightRef.current.has(item.notification_id)) {
@@ -94,10 +96,11 @@ export function NotificationInboxScreen({
         if (!token) throw new ApiError('unauthorized', 401, 'UNAUTHENTICATED');
         await api.markRead(token, item.notification_id, key);
         keysRef.current.delete(item.notification_id);
-        setItems((prev) => {
-          const next = prev.map((n) => n.notification_id === item.notification_id ? { ...n, read_at: n.read_at ?? 'read' } : n);
-          updateUnread(next); return next;
-        });
+        loadVersion.current += 1;
+        setItems((previous) => previous.map((entry) => entry.notification_id === item.notification_id
+          ? { ...entry, read_at: entry.read_at ?? 'read' } : entry));
+        setLoading(false);
+        setRefreshing(false);
       }
       // The inbox never opens proposal review; all other recognized destinations
       // use the same parser and dispatcher as push taps.
@@ -193,73 +196,73 @@ export function NotificationInboxScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   banner: {
-    backgroundColor: '#fef3c7',
-    color: '#92400e',
-    padding: 12,
-    fontSize: 13,
+    backgroundColor: colors.warningLight,
+    color: colors.warning,
+    padding: spacing.xl,
+    fontSize: fontSizes.sm,
   },
   filters: {
     flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    gap: spacing.md,
+    paddingHorizontal: spacing["3xl"],
+    paddingVertical: spacing.lg,
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   filter: {
-    borderRadius: 16,
-    paddingVertical: 7,
-    paddingHorizontal: 14,
-    backgroundColor: '#f3f4f6',
+    borderRadius: radii.lg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing["2xl"],
+    backgroundColor: colors.surfaceSubtle,
   },
-  filterSelected: { backgroundColor: '#1d4ed8' },
-  filterText: { color: '#374151', fontWeight: '600' },
-  filterTextSelected: { color: '#ffffff' },
+  filterSelected: { backgroundColor: colors.primary },
+  filterText: { color: colors.textSecondary, fontWeight: fontWeights.semibold },
+  filterTextSelected: { color: colors.surface },
   actionError: {
-    backgroundColor: '#fee2e2',
-    color: '#b91c1c',
-    padding: 12,
-    fontSize: 13,
+    backgroundColor: colors.destructiveLightStrong,
+    color: colors.destructive,
+    padding: spacing.xl,
+    fontSize: fontSizes.sm,
   },
   row: {
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    padding: spacing["3xl"],
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   rowUnread: {
-    backgroundColor: '#eff6ff',
+    backgroundColor: colors.primaryLight,
   },
   rowHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: spacing.xs,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
     flex: 1,
   },
   badge: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#1d4ed8',
-    marginLeft: 8,
+    fontSize: fontSizes.xs,
+    fontWeight: fontWeights.bold,
+    color: colors.primary,
+    marginLeft: spacing.md,
   },
   body: {
-    fontSize: 14,
-    color: '#374151',
-    marginBottom: 4,
+    fontSize: fontSizes.md,
+    color: colors.textSecondary,
+    marginBottom: spacing.xs,
   },
   meta: {
-    fontSize: 12,
-    color: '#6b7280',
+    fontSize: fontSizes.xs,
+    color: colors.textSubtle,
   },
 });

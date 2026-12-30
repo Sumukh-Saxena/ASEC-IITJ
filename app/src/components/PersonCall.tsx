@@ -1,13 +1,17 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema, minTouchTarget } from '../theme/tokens';
 import React, { useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
+import { Text } from '../theme/controls';
 import { Button } from './Button';
-import { colors, minTouchTarget, spacing } from '../theme/tokens';
+
 
 export function PersonCall({ name, phone, testID }: {
   name: string;
   phone?: string | null;
   testID?: string;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [failed, setFailed] = useState(false);
   if (!phone || !/^\+[1-9][0-9]{1,14}$/.test(phone)) {
     return <Text style={styles.note}>No number yet</Text>;
@@ -35,7 +39,7 @@ export function PersonCall({ name, phone, testID }: {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing }: ThemeSchema) => StyleSheet.create({
   circle: {
     width: minTouchTarget,
     height: minTouchTarget,

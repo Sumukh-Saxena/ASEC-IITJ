@@ -1,10 +1,15 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SectionList, StyleSheet, View } from 'react-native';
+import { Pressable, Text } from '../theme/controls';
 import { PersonTaskItem, TeamMember } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { PersonCall } from '../components/PersonCall';
 import { TeamApi } from '../teamApi';
 import { ScreenState } from './ScreenState';
+
+type DirectoryEntry = { type: 'task'; task: PersonTaskItem } | { type: 'member'; member: TeamMember };
 
 export interface TeamPersonTasksScreenProps {
   api: TeamApi;
@@ -13,7 +18,7 @@ export interface TeamPersonTasksScreenProps {
   verticalId?: number;
   verticalName?: string;
   onOpenMember: (member: TeamMember) => void;
-  onBack: () => void;
+  onBack?: () => void;
 }
 
 export function TeamPersonTasksScreen({
@@ -25,6 +30,7 @@ export function TeamPersonTasksScreen({
   onOpenMember,
   onBack,
 }: TeamPersonTasksScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [tasks, setTasks] = useState<PersonTaskItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -73,104 +79,103 @@ export function TeamPersonTasksScreen({
     loadTeam().catch(() => undefined);
   }, [load, loadTeam]);
 
+  const sections: { title: string; data: DirectoryEntry[]; state: React.ReactNode }[] = [{
+    title: 'Assigned tasks',
+    data: error ? [] : tasks.map((task) => ({ type: 'task', task })),
+    state: error ? <ScreenState status="error" error={error} onRetry={load} />
+      : loading && tasks.length === 0 ? <ScreenState status="loading" />
+      : tasks.length === 0 ? <ScreenState status="empty" emptyMessage="No current tasks." /> : null,
+  }];
+  if (hasTeam) sections.push({
+    title: 'Team members',
+    data: teamError ? [] : members.map((member) => ({ type: 'member', member })),
+    state: teamError ? <ScreenState status="error" error={teamError} onRetry={loadTeam} />
+      : teamLoading ? <ScreenState status="loading" />
+      : members.length === 0 ? <Text style={styles.meta}>No active reports.</Text> : null,
+  });
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Pressable accessibilityRole="button" onPress={onBack}>
-        <Text style={styles.back}>‹ Back to team</Text>
-      </Pressable>
-      <View style={styles.personRow}>
-        <View style={styles.identity}>
-          <Text style={styles.heading}>{person.name}</Text>
-          <Text style={styles.meta}>{[person.role, verticalName].filter(Boolean).join(' · ')}</Text>
-        </View>
-        <PersonCall name={person.name} phone={person.phone} />
-      </View>
-      <Text accessibilityRole="header" style={styles.section}>Assigned tasks</Text>
-      {loading ? (
-        <ScreenState status="loading" />
-      ) : error ? (
-        <ScreenState
-          status="error"
-          error={error}
-          onRetry={() => {
-            load().catch(() => undefined);
-          }}
-        />
-      ) : tasks.length === 0 ? (
-        <ScreenState status="empty" emptyMessage="No current tasks." />
-      ) : (
-        <View testID="person-tasks-list">
-          {tasks.map((item) => (
-            <View key={item.id} testID={`person-task-row-${item.id}`} style={styles.row}>
-              <Text style={styles.title}>{item.description}</Text>
-              <Text style={styles.meta}>Status: {item.status}</Text>
-              <Text style={styles.meta}>Vertical: {item.vertical?.name ?? 'Festival-wide'}</Text>
-              <Text style={styles.meta}>Task: {item.task_state}</Text>
-              <Text style={styles.meta}>Assignment: {item.assignment_status}</Text>
+    <SectionList
+      contentContainerStyle={styles.container}
+      sections={sections}
+      stickySectionHeadersEnabled={false}
+      keyExtractor={(entry) => entry.type === 'task' ? `task-${entry.task.id}` : `member-${entry.member.person_id}`}
+      ListHeaderComponent={(
+        <>
+          {onBack && <Pressable accessibilityRole="button" onPress={onBack} style={styles.memberLink}>
+            <Text style={styles.back}>‹ Back to team</Text>
+          </Pressable>}
+          <View style={styles.personRow}>
+            <View style={styles.identity}>
+              <Text style={styles.heading}>{person.name}</Text>
+              <Text style={styles.meta}>{[person.role, verticalName].filter(Boolean).join(' · ')}</Text>
             </View>
-          ))}
+            <PersonCall name={person.name} phone={person.phone} />
+          </View>
+        </>
+      )}
+      renderSectionHeader={({ section }) => (
+        <View>
+          <Text accessibilityRole="header" style={styles.section}>{section.title}</Text>
+          {section.state}
         </View>
       )}
-      {hasTeam ? (
-        <View>
-          <Text accessibilityRole="header" style={styles.section}>Team members</Text>
-          {teamLoading ? <ScreenState status="loading" /> : teamError ? (
-            <ScreenState status="error" error={teamError} onRetry={loadTeam} />
-          ) : members.length === 0 ? (
-            <Text style={styles.meta}>No active reports.</Text>
-          ) : members.map((member) => (
-            <View key={member.person_id} style={[styles.row, styles.personRow]}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${member.name}`}
-                style={styles.identity}
-                onPress={() => onOpenMember(member)}
-              >
-                <Text style={styles.title}>{member.name}</Text>
-                <Text style={styles.meta}>{member.role}</Text>
-              </Pressable>
-              <PersonCall name={member.name} phone={member.phone} />
-            </View>
-          ))}
+      renderItem={({ item }) => item.type === 'task' ? (
+        <View testID={`person-task-row-${item.task.id}`} style={styles.row}>
+          <Text style={styles.title}>{item.task.description}</Text>
+          <Text style={styles.meta}>Status: {item.task.status}</Text>
+          <Text style={styles.meta}>Vertical: {item.task.vertical?.name ?? 'Festival-wide'}</Text>
+          <Text style={styles.meta}>Task: {item.task.task_state}</Text>
+          <Text style={styles.meta}>Assignment: {item.task.assignment_status}</Text>
         </View>
-      ) : null}
-    </ScrollView>
+      ) : (
+        <View style={[styles.row, styles.personRow]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Open ${item.member.name}`}
+            style={[styles.identity, styles.memberLink]} onPress={() => onOpenMember(item.member)}>
+            <Text style={styles.title}>{item.member.name}</Text>
+            <Text style={styles.meta}>{item.member.role}</Text>
+          </Pressable>
+          <PersonCall name={item.member.name} phone={item.member.phone} />
+        </View>
+      )}
+    />
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   container: {
     flexGrow: 1,
-    backgroundColor: '#ffffff',
-    padding: 16,
+    backgroundColor: colors.surface,
+    padding: spacing["3xl"],
   },
   back: {
-    color: '#1d4ed8',
-    marginBottom: 12,
-    fontSize: 16,
+    color: colors.primary,
+    marginBottom: spacing.xl,
+    fontSize: fontSizes.lg,
   },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
+  heading: { fontFamily: fontFamily(typography.display),
+    fontSize: fontSizes["3xl"],
+    fontWeight: fontWeights.bold,
+    color: colors.textPrimary,
   },
-  section: { fontSize: 16, fontWeight: '700', color: '#111827', marginTop: 20 },
-  personRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  section: { fontSize: fontSizes.lg, fontWeight: fontWeights.bold, color: colors.textPrimary, marginTop: spacing["4xl"] },
+  personRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xl },
   identity: { flex: 1 },
+  memberLink: { minHeight: 48, justifyContent: 'center' },
   row: {
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    paddingVertical: spacing.xl,
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
   },
   meta: {
-    fontSize: 13,
-    color: '#4b5563',
-    marginTop: 2,
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
   },
 });

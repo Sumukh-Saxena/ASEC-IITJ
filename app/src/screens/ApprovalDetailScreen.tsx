@@ -1,5 +1,8 @@
+import { useThemedStyles } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import { ApprovalRequest, Person } from '../api/contract';
 import { ApiError } from '../api/errors';
@@ -32,6 +35,7 @@ export function ApprovalDetailScreen({
   onDecisionSaved,
   onOpenHeadsContacts,
 }: ApprovalDetailScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [approval, setApproval] = useState<ApprovalRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -291,13 +295,13 @@ export function ApprovalDetailScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 20, gap: 10, backgroundColor: '#ffffff', flexGrow: 1 },
-  title: { color: '#111827', fontSize: 22, fontWeight: '700' },
-  detail: { color: '#4b5563', fontSize: 14 },
-  note: { color: '#374151', fontSize: 15, marginTop: 4 },
-  label: { color: '#374151', fontSize: 13, fontWeight: '600', marginTop: 12 },
-  input: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, padding: 12, minHeight: 72 },
-  confirmText: { color: '#991b1b', fontWeight: '600' },
-  error: { color: '#b91c1c' },
+const createStyles = ({ colors, radii, spacing, fontSizes, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { padding: spacing["4xl"], gap: spacing.lg, backgroundColor: colors.surface, flexGrow: 1 },
+  title: { color: colors.textPrimary, fontSize: fontSizes["4xl"], fontWeight: fontWeights.bold },
+  detail: { color: colors.textMuted, fontSize: fontSizes.md },
+  note: { color: colors.textSecondary, fontSize: fontSizes.base, marginTop: spacing.xs },
+  label: { color: colors.textSecondary, fontSize: fontSizes.sm, fontWeight: fontWeights.semibold, marginTop: spacing.xl },
+  input: { borderWidth: borders.standard, borderColor: colors.border, borderRadius: radii.md, padding: spacing.xl, minHeight: 72 },
+  confirmText: { color: colors.destructiveDark, fontWeight: fontWeights.semibold },
+  error: { color: colors.destructive },
 });

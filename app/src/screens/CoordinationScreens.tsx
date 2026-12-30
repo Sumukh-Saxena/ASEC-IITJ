@@ -1,12 +1,8 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, Text, TextInput } from '../theme/controls';
 import { newIdempotencyKey } from '../api/client';
 import {
   CoordinationDecidedRequest,
@@ -196,6 +192,7 @@ export function CoordinationScreen({
   getToken: GetToken;
   onOpenTaskDetail?: (taskId: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [tracking, setTracking] = useState<CoordinationTrackingResponse | null>(
     null,
   );
@@ -440,11 +437,16 @@ export function EscalationInboxScreen({
   api,
   getToken,
   onOpenEscalation,
+  pendingOnly = false,
+  refreshKey,
 }: {
   api: CoordinationApi;
   getToken: GetToken;
   onOpenEscalation: (escalationId: number) => void;
+  pendingOnly?: boolean;
+  refreshKey?: number;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [escalations, setEscalations] = useState<Escalation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -465,7 +467,7 @@ export function EscalationInboxScreen({
 
   useEffect(() => {
     load().catch(() => undefined);
-  }, [load]);
+  }, [load, refreshKey]);
 
   if (loading) {
     return <ScreenState status="loading" />;
@@ -481,7 +483,9 @@ export function EscalationInboxScreen({
       />
     );
   }
-  if (escalations.length === 0) {
+  const ordered = [...escalations].sort((left, right) => Number(left.status === 'RESOLVED') - Number(right.status === 'RESOLVED'));
+  const visibleEscalations = pendingOnly ? ordered.filter((item) => item.status !== 'RESOLVED') : ordered;
+  if (visibleEscalations.length === 0) {
     return <ScreenState status="empty" emptyMessage="No escalations." />;
   }
 
@@ -491,8 +495,8 @@ export function EscalationInboxScreen({
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.heading}>Escalations</Text>
-      {escalations.map((item) => {
+      {!pendingOnly && <Text style={styles.heading}>Escalations</Text>}
+      {visibleEscalations.map((item) => {
         const verticals = item.task
           ? `${item.task.source_vertical_name} → ${item.task.responsible_vertical_name}`
           : null;
@@ -572,6 +576,7 @@ export function EscalationDetailScreen({
   onOpenApproval?: (requestId: number) => void;
   onOpenHeadsContacts?: (verticalIds: number[]) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [escalation, setEscalation] = useState<Escalation | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -1104,6 +1109,7 @@ export function CoordinationTaskDetailScreen({
   onBack: () => void;
   onOpenEscalation?: (escalationId: number) => void;
 }) {
+  const styles = useThemedStyles(createStyles);
   const [task, setTask] = useState<CoordinationTaskDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -1206,142 +1212,142 @@ export function CoordinationTaskDetailScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = ({ colors, radii, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
   scroll: {
     flex: 1,
-    backgroundColor: '#ffffff',
+    backgroundColor: colors.surface,
   },
   container: {
     flexGrow: 1,
-    padding: 16,
-    paddingBottom: 32,
+    padding: spacing["3xl"],
+    paddingBottom: spacing["6xl"],
   },
-  heading: {
-    fontSize: 20,
-    fontWeight: '700',
-    marginBottom: 12,
-    color: '#111827',
+  heading: { fontFamily: fontFamily(typography.display),
+    fontSize: fontSizes["3xl"],
+    fontWeight: fontWeights.bold,
+    marginBottom: spacing.xl,
+    color: colors.textPrimary,
   },
   section: {
-    fontSize: 15,
-    fontWeight: '700',
-    marginTop: 16,
-    marginBottom: 4,
-    color: '#111827',
+    fontSize: fontSizes.base,
+    fontWeight: fontWeights.bold,
+    marginTop: spacing["3xl"],
+    marginBottom: spacing.xs,
+    color: colors.textPrimary,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#111827',
-    marginBottom: 4,
+    fontSize: fontSizes.lg,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
+    marginBottom: spacing.xs,
   },
   meta: {
-    fontSize: 13,
-    color: '#4b5563',
-    marginTop: 2,
+    fontSize: fontSizes.sm,
+    color: colors.textMuted,
+    marginTop: spacing.xs,
   },
   legend: {
-    fontSize: 12,
-    color: '#4b5563',
-    marginBottom: 8,
+    fontSize: fontSizes.xs,
+    color: colors.textMuted,
+    marginBottom: spacing.md,
   },
   stale: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#b45309',
-    marginTop: 2,
+    fontSize: fontSizes.xs,
+    fontWeight: fontWeights.bold,
+    color: colors.warningAccent,
+    marginTop: spacing.xs,
   },
   rowHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    gap: 8,
+    gap: spacing.md,
   },
   chipWrap: {
-    marginTop: 4,
-    marginBottom: 2,
+    marginTop: spacing.xs,
+    marginBottom: spacing.xs,
   },
   detailStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 6,
+    gap: spacing.md,
+    marginTop: spacing.sm,
   },
   steps: {
-    marginTop: 12,
-    marginBottom: 12,
-    gap: 8,
+    marginTop: spacing.xl,
+    marginBottom: spacing.xl,
+    gap: spacing.md,
   },
   step: {
     borderLeftWidth: 3,
-    borderLeftColor: '#e5e7eb',
-    paddingLeft: 10,
-    paddingVertical: 4,
+    borderLeftColor: colors.borderLight,
+    paddingLeft: spacing.lg,
+    paddingVertical: spacing.xs,
   },
   stepCurrent: {
-    borderLeftColor: '#1d4ed8',
-    backgroundColor: '#eff6ff',
-    borderRadius: 8,
+    borderLeftColor: colors.primary,
+    backgroundColor: colors.primaryLight,
+    borderRadius: radii.md,
   },
   stepCompleted: {
-    borderLeftColor: '#166534',
+    borderLeftColor: colors.success,
   },
   stepLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#4b5563',
+    fontSize: fontSizes.md,
+    fontWeight: fontWeights.semibold,
+    color: colors.textMuted,
   },
   stepLabelCurrent: {
-    color: '#1d4ed8',
-    fontWeight: '700',
+    color: colors.primary,
+    fontWeight: fontWeights.bold,
   },
   stepMeaning: {
-    fontSize: 12,
-    color: '#6b7280',
-    marginTop: 2,
+    fontSize: fontSizes.xs,
+    color: colors.textSubtle,
+    marginTop: spacing.xs,
   },
   row: {
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    paddingVertical: spacing.xl,
+    borderBottomWidth: borders.standard,
+    borderBottomColor: colors.borderLight,
   },
   actionForm: {
-    marginTop: 12,
-    gap: 8,
+    marginTop: spacing.xl,
+    gap: spacing.md,
   },
   timeline: {
-    marginTop: 4,
+    marginTop: spacing.xs,
   },
   timelineItem: {
     flexDirection: 'row',
-    gap: 8,
-    paddingVertical: 6,
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
   },
   timelineDot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
-    backgroundColor: '#1d4ed8',
-    marginTop: 5,
+    borderRadius: radii.sm,
+    backgroundColor: colors.primary,
+    marginTop: spacing.xs,
   },
   timelineBody: {
     flex: 1,
   },
   timelineTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#111827',
+    fontSize: fontSizes.sm,
+    fontWeight: fontWeights.semibold,
+    color: colors.textPrimary,
   },
   timelineMeta: {
-    fontSize: 12,
-    color: '#4b5563',
+    fontSize: fontSizes.xs,
+    color: colors.textMuted,
     marginTop: 1,
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 10,
-    color: '#111827',
+    borderWidth: borders.standard,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    color: colors.textPrimary,
   },
 });

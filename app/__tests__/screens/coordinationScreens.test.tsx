@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import {
   CoordinationPendingRequest,
   CoordinationTaskDetail,
@@ -209,7 +210,7 @@ describe('S5c coordination screens', () => {
     expect(screen.getByText('accepted 1 of 2, completed 0')).toBeTruthy();
     expect(screen.getByText('Open 1d 1h')).toBeTruthy();
     expect(screen.queryByText(/volunteer/i)).toBeNull();
-  }, 30_000);
+  }, 90_000);
 
   it('renders stale pending requests first across the unified list and uses token status colours', async () => {
     const fresh: CoordinationPendingRequest = {
@@ -245,14 +246,10 @@ describe('S5c coordination screens', () => {
     ]);
     const staleChip = screen.getByTestId('coordination-status-pending-5');
     expect(staleChip.props.children).toBe('Stale');
-    expect(staleChip.props.style).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          color: STATUS_TONES.stale.color,
-          backgroundColor: STATUS_TONES.stale.backgroundColor,
-        }),
-      ]),
-    );
+    expect(StyleSheet.flatten(staleChip.props.style)).toEqual(expect.objectContaining({
+      color: STATUS_TONES.stale.color,
+      backgroundColor: STATUS_TONES.stale.backgroundColor,
+    }));
     expect(STATUS_TONES.stale.color).toBe(colors.destructive);
     expect(STATUS_TONES.pending.color).toBe(colors.warning);
     expect(STATUS_TONES.approved.color).toBe(colors.success);

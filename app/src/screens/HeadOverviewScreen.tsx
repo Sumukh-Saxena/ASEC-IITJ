@@ -1,9 +1,13 @@
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { Pressable, Text } from '../theme/controls';
 import { TaskProgress } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { DashboardApi } from '../dashboard/dashboardApi';
 import { ScreenState } from './ScreenState';
+import { TaskProgressBar } from '../components/TaskProgressBar';
 
 export interface HeadOverviewScreenProps {
   api: DashboardApi;
@@ -16,6 +20,7 @@ export function HeadOverviewScreen({
   getToken,
   onSelectTask,
 }: HeadOverviewScreenProps) {
+  const styles = useThemedStyles(createStyles);
   const [items, setItems] = useState<TaskProgress[]>([]);
   const [crossVerticalTasks, setCrossVerticalTasks] = useState<TaskProgress['task'][]>([]);
   const [loading, setLoading] = useState(true);
@@ -75,6 +80,7 @@ export function HeadOverviewScreen({
             {item.assignees.filter((entry) => entry.work_status === 'IN_PROGRESS').length} in progress ·{' '}
             {item.task.completed_count} completed
           </Text>
+          <TaskProgressBar total={item.assignees.length} complete={item.task.completed_count} />
         </Pressable>
       ))}
       <Text style={styles.heading}>Cross-vertical tasks</Text>
@@ -96,10 +102,10 @@ export function HeadOverviewScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 20, gap: 10, backgroundColor: '#ffffff', flexGrow: 1 },
-  heading: { color: '#111827', fontSize: 18, fontWeight: '700', marginTop: 8 },
-  row: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, padding: 14 },
-  title: { color: '#111827', fontSize: 16, fontWeight: '600' },
-  detail: { color: '#4b5563', fontSize: 13, marginTop: 6 },
+const createStyles = ({ colors, radii, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { padding: spacing["4xl"], gap: spacing.lg, backgroundColor: colors.surface, flexGrow: 1 },
+  heading: { fontFamily: fontFamily(typography.display), color: colors.textPrimary, fontSize: fontSizes["2xl"], fontWeight: fontWeights.bold, marginTop: spacing.md },
+  row: { borderWidth: borders.standard, borderColor: colors.border, borderRadius: radii.md, padding: spacing["2xl"] },
+  title: { color: colors.textPrimary, fontSize: fontSizes.lg, fontWeight: fontWeights.semibold },
+  detail: { color: colors.textMuted, fontSize: fontSizes.sm, marginTop: spacing.sm },
 });
