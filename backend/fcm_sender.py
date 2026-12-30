@@ -259,6 +259,26 @@ class FcmPushSender:
         deep_link: str | None,
         collapse_key: str,
     ) -> str | None:
+        return self._send({
+            "token": token,
+            "notification": {"title": title, "body": body},
+            "data": {} if deep_link is None else {"deep_link": deep_link},
+            "android": {"collapse_key": collapse_key},
+        })
+
+    def send_browser(
+        self, *, token: str, deep_link: str | None, collapse_key: str, session_binding: str,
+    ) -> str | None:
+        return self._send({
+            "token": token,
+            "data": {
+                "deep_link": deep_link or "/inbox", "notification_id": collapse_key,
+                "session_binding": session_binding,
+            },
+            "webpush": {"headers": {"TTL": "3600", "Topic": collapse_key}},
+        })
+
+    def _send(self, message: dict[str, object]) -> str | None:
         try:
             bearer = self._token_provider.token(
                 service_account_json=self._service_account
@@ -274,14 +294,7 @@ class FcmPushSender:
                 permanent=False, provider_code="TOKEN_ERROR"
             )
 
-        payload = {
-            "message": {
-                "token": token,
-                "notification": {"title": title, "body": body},
-                "data": {} if deep_link is None else {"deep_link": deep_link},
-                "android": {"collapse_key": collapse_key},
-            }
-        }
+        payload = {"message": message}
         headers = {
             "Authorization": f"Bearer {bearer}",
             "Content-Type": "application/json",

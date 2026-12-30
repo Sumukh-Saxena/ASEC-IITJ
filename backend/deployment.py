@@ -112,6 +112,7 @@ SECRET_KEYS = frozenset(
         DISCORD_CLIENT_SECRET_KEY,
         API_RATE_LIMIT_HMAC_KEY,
         ASEC_DEV_LOGIN_SECRET_KEY,
+        "ASEC_WEB_GOOGLE_CLIENT_SECRET",
     }
 )
 
@@ -139,6 +140,13 @@ PROFILE_MANAGED_KEYS = frozenset(
         ALLOWED_EMAIL_DOMAIN_KEY,
         PUBLIC_BASE_URL_KEY,
         FIREBASE_PROJECT_ID_KEY,
+        "ASEC_WEB_DIST",
+        "ASEC_WEB_GOOGLE_CLIENT_ID",
+        "ASEC_WEB_GOOGLE_CLIENT_SECRET",
+        "ASEC_WEB_FIREBASE_API_KEY",
+        "ASEC_WEB_FIREBASE_APP_ID",
+        "ASEC_WEB_FIREBASE_SENDER_ID",
+        "ASEC_WEB_FIREBASE_VAPID_KEY",
         FCM_PROJECT_ID_KEY,
         FCM_SERVICE_ACCOUNT_JSON_KEY,
         PRODUCTION_DB_PATH_KEY,
@@ -708,8 +716,10 @@ def load_deployment_profile(
         if secrets_values.keys() - {API_RATE_LIMIT_HMAC_KEY}:
             raise DeploymentError("mode secrets.env accepts only the rate-limit key")
         provider_secrets = _load_secrets(provider_root / SECRETS_FILENAME)
-        if provider_secrets.keys() - {DISCORD_BOT_TOKEN_KEY, DISCORD_CLIENT_SECRET_KEY}:
-            raise DeploymentError("shared secrets.env accepts only Discord credentials")
+        if provider_secrets.keys() - {
+            DISCORD_BOT_TOKEN_KEY, DISCORD_CLIENT_SECRET_KEY, "ASEC_WEB_GOOGLE_CLIENT_SECRET",
+        }:
+            raise DeploymentError("shared secrets.env accepts only shared provider credentials")
     discord_bot = provider_secrets.get(DISCORD_BOT_TOKEN_KEY)
     discord_secret = provider_secrets.get(DISCORD_CLIENT_SECRET_KEY)
     if shared_path is not None and not discord_enabled:
@@ -800,6 +810,39 @@ def load_deployment_profile(
         values[FCM_PROJECT_ID_KEY] = firebase_project
     if service_account_json is not None:
         values[FCM_SERVICE_ACCOUNT_JSON_KEY] = service_account_json
+    web_config = _table(shared, "web", required=False)
+    _check_keys(web_config, "web", {
+        "dist", "google_client_id", "firebase_api_key", "firebase_app_id",
+        "firebase_sender_id", "firebase_vapid_key",
+    })
+    web_dist = _text(web_config, "web", "dist")
+    if web_dist:
+        if testing or not public_url:
+            raise DeploymentError("web deployment requires a managed HTTPS provider configuration")
+        values["ASEC_WEB_DIST"] = str(resolve_profile_path(web_dist, base=provider_root))
+        web_oauth_id = _text(web_config, "web", "google_client_id") or web_client_id
+        web_secret = provider_secrets.get("ASEC_WEB_GOOGLE_CLIENT_SECRET")
+        api_key = _text(web_config, "web", "firebase_api_key")
+        if not web_oauth_id or not web_secret or not api_key:
+            raise DeploymentError(
+                "web deployment requires Google OAuth credentials and a Firebase web API key"
+            )
+        values["ASEC_WEB_GOOGLE_CLIENT_ID"] = web_oauth_id
+        values["ASEC_WEB_GOOGLE_CLIENT_SECRET"] = web_secret
+        values["ASEC_WEB_FIREBASE_API_KEY"] = api_key
+        push_values = {
+            key: _text(web_config, "web", setting)
+            for key, setting in (
+                ("ASEC_WEB_FIREBASE_APP_ID", "firebase_app_id"),
+                ("ASEC_WEB_FIREBASE_SENDER_ID", "firebase_sender_id"),
+                ("ASEC_WEB_FIREBASE_VAPID_KEY", "firebase_vapid_key"),
+            )
+        }
+        if any(push_values.values()) and not all(push_values.values()):
+            raise DeploymentError(
+                "web push requires the Firebase app ID, sender ID and public VAPID key"
+            )
+        values.update({key: value for key, value in push_values.items() if value})
     if discord_enabled:
         values[DISCORD_GUILD_ID_KEY] = discord_guild or ""
         values[DISCORD_CLIENT_ID_KEY] = discord_client or ""

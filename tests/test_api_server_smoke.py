@@ -110,6 +110,7 @@ def test_run_server_uses_the_loopback_app_it_was_given(
             host: str,
             port: int,
             log_level: str,
+            access_log: bool,
             proxy_headers: bool,
         ) -> None:
             seen.update(
@@ -117,6 +118,7 @@ def test_run_server_uses_the_loopback_app_it_was_given(
                 host=host,
                 port=port,
                 log_level=log_level,
+                access_log=access_log,
                 proxy_headers=proxy_headers,
             )
 
@@ -127,5 +129,6 @@ def test_run_server_uses_the_loopback_app_it_was_given(
         "host": "127.0.0.1",
         "port": 8123,
         "log_level": "info",
+        "access_log": False,
         "proxy_headers": False,
     }

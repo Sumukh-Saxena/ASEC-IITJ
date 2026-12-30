@@ -32,6 +32,8 @@ from backend.discord_adapter import DISCORD_USER_AGENT
 
 DISCORD_API_BASE = "https://discord.com/api/v10"
 DISCORD_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
+ANDROID_CALLBACK = "/auth/discord/callback"
+WEB_CALLBACK = "/app/auth/discord/callback"
 
 REASON_NOT_CONFIGURED = "NOT_CONFIGURED"
 REASON_ALREADY_LINKED = "ALREADY_LINKED"
@@ -176,6 +178,7 @@ def start_link(
     public_base_url: str,
     settings: DiscordIntegrationSettings,
     now: str,
+    web_session_id: int | None = None,
 ) -> StartLinkResult:
     """Create a single-use OAuth2 state token and return the Discord authorize URL."""
     if (
@@ -206,12 +209,16 @@ def start_link(
         raw_state = secrets.token_urlsafe(32)
         connection.execute(
             "INSERT INTO discord_oauth_state"
-            " (state_hash, person_id, created_at, expires_at)"
-            " VALUES (?, ?, ?, ?)",
-            (_sha256(raw_state), person_id, instant.astimezone(UTC).isoformat(), expires_at),
+            " (state_hash, person_id, created_at, expires_at, web_session_id)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                _sha256(raw_state), person_id, instant.astimezone(UTC).isoformat(),
+                expires_at, web_session_id,
+            ),
         )
 
-    redirect_uri = f"{public_base_url.rstrip('/')}/auth/discord/callback"
+    callback = WEB_CALLBACK if web_session_id is not None else ANDROID_CALLBACK
+    redirect_uri = public_base_url.rstrip("/") + callback
     query = urllib.parse.urlencode(
         {
             "client_id": settings.client_id,
@@ -236,6 +243,8 @@ def handle_callback(
     settings: DiscordIntegrationSettings,
     now: str,
     client: DiscordOAuthClient | None = None,
+    web_session_id: int | None = None,
+    web_callback: bool = False,
 ) -> CallbackConfirmation:
     """Validate single-use state, exchange code, check guild membership, return confirmation."""
     if (
@@ -259,6 +268,11 @@ def handle_callback(
         ).fetchone()
         if row is None or row["consumed_at"] is not None:
             raise DiscordOAuthError(REASON_INVALID_STATE)
+        browser_state = row["web_session_id"] is not None
+        if browser_state != web_callback or (
+            browser_state and row["web_session_id"] != web_session_id
+        ):
+            raise DiscordOAuthError(REASON_INVALID_STATE)
         if _canonical_instant(str(row["expires_at"])) <= instant:
             connection.execute(
                 "UPDATE discord_oauth_state SET consumed_at = ? WHERE state_hash = ?",
@@ -272,7 +286,8 @@ def handle_callback(
         )
 
     oauth_client = UrllibDiscordOAuthClient() if client is None else client
-    redirect_uri = f"{public_base_url.rstrip('/')}/auth/discord/callback"
+    callback = WEB_CALLBACK if web_callback else ANDROID_CALLBACK
+    redirect_uri = public_base_url.rstrip("/") + callback
     access_token = oauth_client.exchange_code(
         code=code.strip(),
         redirect_uri=redirect_uri,
@@ -330,6 +345,7 @@ def confirm_link(
     *,
     confirm_token: str,
     now: str,
+    web_session_id: int | None = None,
 ) -> ConfirmLinkResult:
     """Complete Discord linking after the user explicitly confirms name and roll."""
     if confirm_token.strip() == "":
@@ -343,6 +359,8 @@ def confirm_link(
             (confirm_hash,),
         ).fetchone()
         if row is None or row["pending_discord_id"] is None:
+            raise DiscordOAuthError(REASON_INVALID_CONFIRM)
+        if row["web_session_id"] is not None and row["web_session_id"] != web_session_id:
             raise DiscordOAuthError(REASON_INVALID_CONFIRM)
         if _canonical_instant(str(row["expires_at"])) <= instant:
             raise DiscordOAuthError(REASON_EXPIRED_STATE)

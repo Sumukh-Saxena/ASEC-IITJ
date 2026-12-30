@@ -342,6 +342,11 @@ _DATASETS: tuple[Dataset, ...] = (
         " recorded_at FROM notification_attempt ORDER BY id",
     ),
     Dataset(
+        "notification_endpoint_results",
+        "SELECT notification_id, endpoint_id, sent, error FROM notification_endpoint_result"
+        " ORDER BY notification_id, endpoint_id",
+    ),
+    Dataset(
         "notification_reads",
         "SELECT notification_id, read_at FROM notification_read"
         " ORDER BY notification_id",

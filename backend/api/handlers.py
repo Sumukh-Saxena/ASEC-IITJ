@@ -56,7 +56,7 @@ from backend import (
     volunteer_roster,
 )
 from backend import tasks as task_service
-from backend.api import idempotency, read_models
+from backend.api import idempotency, read_models, web
 from backend.api.client_address import (
     ClientAddressError,
     address_hmac,
@@ -105,6 +105,7 @@ from backend.api.serializers import (
     visible_person_payload,
 )
 from backend.api.source_rate_limit import consume_source_attempt
+from backend.api.web import browser_session, clear_session_cookie, session_binding
 from backend.auth import AuthenticatedPerson
 from backend.db.connection import connect_readonly, transaction
 from backend.db.identity import IdentityError, check_profile_database, read_identity
@@ -538,6 +539,8 @@ def bearer_token(request: Request) -> str:
     """Read ``Authorization: Bearer <token>``; anything else is a 401."""
     header = request.headers.get("authorization")
     if header is None:
+        if token := browser_session(request):
+            return token
         raise ApiError("UNAUTHENTICATED")
     parts = header.split()
     if len(parts) != 2 or parts[0].lower() != "bearer" or parts[1].strip() == "":
@@ -971,23 +974,57 @@ def google_sign_in(
     with _request_state(request) as state:
         if not _consume_source_attempt(request, state, kind="VERIFY"):
             raise ApiError("RATE_LIMITED")
-        fest = request.app.state.fest_settings
-        if not fest.allowed_email_domain or not fest.firebase_project_id:
-            raise ApiError("INTERNAL_ERROR")
-        try:
-            session = auth.sign_in_with_google(
-                state.connection,
-                id_token=body.id_token,
-                allowed_email_domain=fest.allowed_email_domain,
-                firebase_project_id=fest.firebase_project_id,
-                now=state.now,
-                settings=request.app.state.auth_settings,
-                verifier=request.app.state.google_token_verifier,
-            )
-        except auth.AuthError as error:
-            raise auth_error(error) from error
+        session = _google_session(request, state, body.id_token)
         person = auth.authenticate(state.connection, session.token, now=state.now)
         return session_payload(session, person)
+
+
+def _google_session(request: Request, state: RequestState, id_token: str) -> auth.Session:
+    fest = request.app.state.fest_settings
+    if not fest.allowed_email_domain or not fest.firebase_project_id:
+        raise ApiError("INTERNAL_ERROR")
+    try:
+        return auth.sign_in_with_google(
+            state.connection, id_token=id_token,
+            allowed_email_domain=fest.allowed_email_domain,
+            firebase_project_id=fest.firebase_project_id,
+            now=state.now, settings=request.app.state.auth_settings,
+            verifier=request.app.state.google_token_verifier,
+        )
+    except auth.AuthError as error:
+        raise auth_error(error) from error
+
+
+@router.post("/app/auth/google/start", include_in_schema=False)
+def web_google_start(request: Request, response: Response) -> dict[str, str]:
+    return web.google_start(request, response)
+
+
+@router.get("/app/auth/google/callback", include_in_schema=False)
+def web_google_callback(
+    request: Request,
+    code: str | None = Query(default=None, max_length=2048),
+    oauth_state: str | None = Query(alias="state", default=None, max_length=128),
+) -> Response:
+    if not request.app.state.web_enabled:
+        raise ApiError("NOT_FOUND")
+    verifier = web.google_verifier(request, oauth_state)
+    if not verifier or not code:
+        return web.google_result(request, "failed")
+    try:
+        with _request_state(request) as state:
+            if not _consume_source_attempt(request, state, kind="VERIFY"):
+                return web.google_result(request, "rate")
+        id_token = web.exchange_google_code(code, verifier, *web.google_config(request))
+        with _request_state(request) as state:
+            session = _google_session(request, state, id_token)
+            if previous := browser_session(request):
+                auth.revoke_session(state.connection, previous, now=state.now)
+        return web.google_result(request, "ok", session.token)
+    except ApiError as error:
+        return web.google_result(
+            request, "unknown" if error.code == "UNKNOWN_PERSON" else "failed"
+        )
 
 
 @router.post("/auth/dev-login")
@@ -1045,7 +1082,10 @@ def logout(
         auth.revoke_session(
             state.connection, bearer_token(request), now=state.now
         )
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    if "authorization" not in request.headers and browser_session(request):
+        clear_session_cookie(response)
+    return response
 
 
 def _discord_oauth_error(error: discord_oauth.DiscordOAuthError) -> ApiError:
@@ -1059,6 +1099,21 @@ def _discord_oauth_error(error: discord_oauth.DiscordOAuthError) -> ApiError:
     if error.reason == discord_oauth.REASON_NOT_CONFIGURED:
         return ApiError("INTERNAL_ERROR")
     return ApiError("INVALID_REQUEST")
+
+
+def _web_session_id(request: Request, state: RequestState) -> int | None:
+    if (token := browser_session(request)) and "authorization" not in request.headers:
+        try:
+            return auth.authenticate(state.connection, token, now=state.now).session_id
+        except auth.AuthError:
+            return None
+    return None
+
+
+def _caller_web_session(request: Request, person: AuthenticatedPerson) -> int | None:
+    if browser_session(request) and "authorization" not in request.headers:
+        return person.session_id
+    return None
 
 
 @router.get("/auth/discord/start")
@@ -1079,6 +1134,7 @@ def discord_oauth_start(
                 public_base_url=fest.public_base_url,
                 settings=request.app.state.discord_integration_settings,
                 now=state.now,
+                web_session_id=_caller_web_session(request, person),
             )
         except discord_oauth.DiscordOAuthError as error:
             raise _discord_oauth_error(error) from error
@@ -1089,12 +1145,14 @@ def discord_oauth_start(
 
 
 @router.get("/auth/discord/callback", response_class=HTMLResponse)
+@router.get(discord_oauth.WEB_CALLBACK, response_class=HTMLResponse, include_in_schema=False)
 def discord_oauth_callback(
     request: Request,
     code: str = Query(min_length=1, max_length=512),
     state_token: str = Query(alias="state", min_length=1, max_length=512),
 ) -> HTMLResponse:
     """Discord OAuth2 callback returning an explicit confirmation page."""
+    web_callback = request.url.path.endswith(discord_oauth.WEB_CALLBACK)
     with _request_state(request) as state:
         fest = request.app.state.fest_settings
         if not fest.public_base_url:
@@ -1108,27 +1166,37 @@ def discord_oauth_callback(
                 settings=request.app.state.discord_integration_settings,
                 now=state.now,
                 client=request.app.state.discord_oauth_client,
+                web_session_id=_web_session_id(request, state),
+                web_callback=web_callback,
             )
         except discord_oauth.DiscordOAuthError as error:
             raise _discord_oauth_error(error) from error
     safe_name = html.escape(conf.asec_name)
     safe_roll = html.escape(conf.roll_number)
     safe_token = html.escape(conf.confirm_token)
+    form_action = "/auth/discord/confirm"
+    if web_callback:
+        form_action = html.escape(
+            fest.public_base_url.rstrip("/") + "/app/auth/discord/confirm", quote=True,
+        )
     page = (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<title>Confirm Discord Link</title></head><body>"
         "<h1>Confirm Discord Link</h1>"
         f"<p>Link this Discord account to <strong>{safe_name}</strong>"
         f" (roll number: <code>{safe_roll}</code>)?</p>"
-        "<form method='post' action='/auth/discord/confirm'>"
+        f"<form method='post' action='{form_action}'>"
         f"<input type='hidden' name='confirm_token' value='{safe_token}'/>"
         "<button type='submit'>Confirm link</button>"
         "</form></body></html>"
     )
-    return HTMLResponse(content=page, status_code=200)
+    return HTMLResponse(content=page, status_code=200, headers={
+        "Content-Security-Policy": web.SHELL_POLICY,
+    })
 
 
 @router.post("/auth/discord/confirm", response_class=HTMLResponse)
+@router.post("/app/auth/discord/confirm", response_class=HTMLResponse, include_in_schema=False)
 def discord_oauth_confirm(
     request: Request,
 ) -> HTMLResponse:
@@ -1151,14 +1219,27 @@ def discord_oauth_confirm(
     if not confirm_token or len(confirm_token) > 512:
         raise ApiError("INVALID_REQUEST")
     with _request_state(request) as state:
+        web_session_id = _web_session_id(request, state)
+        web_confirm = request.url.path.endswith("/app/auth/discord/confirm")
+        if web_confirm and web_session_id is None:
+            raise ApiError("UNAUTHENTICATED")
         try:
             discord_oauth.confirm_link(
                 state.connection,
                 confirm_token=confirm_token,
                 now=state.now,
+                web_session_id=web_session_id if web_confirm else None,
             )
         except discord_oauth.DiscordOAuthError as error:
             raise _discord_oauth_error(error) from error
+    if web_confirm:
+        public_base = request.app.state.fest_settings.public_base_url or ""
+        app_url = html.escape(public_base.rstrip("/") + "/app/", quote=True)
+        return HTMLResponse(
+            "<!doctype html><title>Discord linked</title><h1>Discord account linked</h1>"
+            f"<p><a href='{app_url}'>Return to ASEC</a></p>",
+            headers={"Content-Security-Policy": web.SHELL_POLICY},
+        )
     page = (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<title>Discord Linked</title></head><body>"
@@ -1206,6 +1287,7 @@ def discord_interactions_endpoint(
 def me(
     request: Request,
     person: PersonDep,
+    response: Response,
 ) -> dict[str, object]:
     """The caller's own identity, with their own contact details (NFR-SEC-03)."""
     with _request_state(request) as state:
@@ -1220,6 +1302,8 @@ def me(
     festival_name = request.app.state.fest_settings.fest_name
     if festival_name is not None:
         payload["festival_name"] = festival_name
+    if "authorization" not in request.headers and (token := browser_session(request)):
+        response.headers["X-ASEC-Session"] = session_binding(token)
     return {"person": payload}
 
 
@@ -2761,13 +2845,17 @@ def register_push_endpoint(
         _authorize(state.connection, person, "PUSH_ENDPOINT_REGISTER")
 
         def work() -> tuple[int, dict[str, Any]]:
-            endpoint_id = notification_delivery.register_endpoint(
-                state.connection,
-                person_id=person.person_id,
-                token=body.token,
-                provider=body.provider,
-                now=state.now,
-            )
+            try:
+                endpoint_id = notification_delivery.register_endpoint(
+                    state.connection,
+                    person_id=person.person_id,
+                    token=body.token,
+                    provider=body.provider,
+                    now=state.now,
+                    web_session_id=_caller_web_session(request, person),
+                )
+            except ValueError as error:
+                raise ApiError("INVALID_REQUEST") from error
             return 201, push_endpoint_payload(endpoint_id, active=True)
 
         return _run_mutation(request, state, person, "PUSH_ENDPOINT_REGISTER", work)
@@ -2783,7 +2871,8 @@ def deactivate_push_endpoint(
     with _request_state(request) as state:
         _authorize(state.connection, person, "PUSH_ENDPOINT_DEACTIVATE", endpoint_id)
         notification_delivery.deactivate_endpoint(
-            state.connection, endpoint_id, person_id=person.person_id
+            state.connection, endpoint_id, person_id=person.person_id,
+            web_session_id=_caller_web_session(request, person),
         )
     return push_endpoint_payload(endpoint_id, active=False)
 

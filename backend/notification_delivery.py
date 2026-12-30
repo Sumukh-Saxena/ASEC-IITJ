@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from backend.auth import browser_binding
 from backend.authorization import AuthorizationError, record_denial
 from backend.config import DISCORD_BOT_TOKEN_KEY, Config, NotificationSettings
 from backend.coordination import (
@@ -1190,6 +1191,7 @@ def register_endpoint(
     token: str,
     provider: str = "FCM",
     now: str | None = None,
+    web_session_id: int | None = None,
 ) -> int:
     """Register an active push endpoint and return its id.
 
@@ -1199,7 +1201,8 @@ def register_endpoint(
     in the same transaction, keeping the endpoint id; the previous owner stops
     receiving through it and can no longer deactivate it. The caller's other
     active rows are deactivated either way, so one person has one active
-    endpoint. The token never appears in an error.
+    Android endpoint. In browsers the active endpoint is scoped to the
+    browser session, so browser devices can coexist with Android and each other.
     """
     if not token.strip():
         raise ValueError("push endpoint token must not be blank")
@@ -1209,43 +1212,45 @@ def register_endpoint(
 
     with transaction(connection):
         existing = connection.execute(
-            "SELECT id FROM push_endpoint WHERE token = ?", (token,)
+            "SELECT id, web_session_id FROM push_endpoint WHERE token = ?", (token,)
         ).fetchone()
+        if existing is not None and (
+            (existing["web_session_id"] is None) != (web_session_id is None)
+        ):
+            raise ValueError("push endpoint belongs to a different platform")
+        connection.execute(
+            "UPDATE push_endpoint SET active = 0 WHERE active = 1 AND"
+            " ((? IS NULL AND web_session_id IS NULL AND person_id = ?) OR web_session_id = ?)"
+            " AND token != ?",
+            (web_session_id, person_id, web_session_id, token),
+        )
         if existing is not None:
             endpoint_id = int(existing["id"])
             connection.execute(
                 "UPDATE push_endpoint SET person_id = ?, provider = ?, active = 1,"
-                " last_seen_at = ? WHERE id = ?",
-                (person_id, provider, seen_at, endpoint_id),
-            )
-            connection.execute(
-                "UPDATE push_endpoint SET active = 0"
-                " WHERE person_id = ? AND id != ? AND active = 1",
-                (person_id, endpoint_id),
+                " last_seen_at = ?, web_session_id = ? WHERE id = ?",
+                (person_id, provider, seen_at, web_session_id, endpoint_id),
             )
             return endpoint_id
 
-        connection.execute(
-            "UPDATE push_endpoint SET active = 0 WHERE person_id = ? AND active = 1",
-            (person_id,),
-        )
         cursor = connection.execute(
             "INSERT INTO push_endpoint (person_id, provider, token, active,"
-            " created_at, last_seen_at) VALUES (?, ?, ?, 1, ?, ?)",
-            (person_id, provider, token, seen_at, seen_at),
+            " created_at, last_seen_at, web_session_id) VALUES (?, ?, ?, 1, ?, ?, ?)",
+            (person_id, provider, token, seen_at, seen_at, web_session_id),
         )
         return int(cursor.lastrowid or 0)
 
 
 def deactivate_endpoint(
-    connection: sqlite3.Connection, endpoint_id: int, *, person_id: int
+    connection: sqlite3.Connection, endpoint_id: int, *, person_id: int,
+    web_session_id: int | None = None,
 ) -> bool:
     """Deactivate the caller's own endpoint; return False when not active."""
     with transaction(connection):
         cursor = connection.execute(
             "UPDATE push_endpoint SET active = 0"
-            " WHERE id = ? AND person_id = ? AND active = 1",
-            (endpoint_id, person_id),
+            " WHERE id = ? AND person_id = ? AND active = 1 AND web_session_id IS ?",
+            (endpoint_id, person_id, web_session_id),
         )
         return cursor.rowcount == 1
 
@@ -1415,16 +1420,24 @@ def _claim(
         return claimed
 
 
-def _active_endpoint_token(
-    connection: sqlite3.Connection, person_id: int
-) -> str | None:
-    row = connection.execute(
-        "SELECT token FROM push_endpoint"
-        " WHERE person_id = ? AND active = 1 AND provider = 'FCM'"
+def _active_endpoints(
+    connection: sqlite3.Connection, person_id: int, now: str,
+) -> list[sqlite3.Row]:
+    native = connection.execute(
+        "SELECT id, token, web_session_id, NULL AS session_hash FROM push_endpoint"
+        " WHERE person_id = ? AND active = 1 AND provider = 'FCM' AND web_session_id IS NULL"
         " ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC LIMIT 1",
         (person_id,),
-    ).fetchone()
-    return None if row is None else str(row["token"])
+    ).fetchall()
+    browsers = connection.execute(
+        "SELECT e.id, e.token, e.web_session_id, s.token_hash AS session_hash"
+        " FROM push_endpoint AS e"
+        " JOIN auth_session AS s ON s.id = e.web_session_id AND s.person_id = e.person_id"
+        " WHERE e.person_id = ? AND e.active = 1 AND e.provider = 'FCM'"
+        " AND s.revoked_at IS NULL AND s.expires_at > ? ORDER BY e.id",
+        (person_id, now),
+    ).fetchall()
+    return native + browsers
 
 
 def _sanitized_push_error(error: BaseException) -> str:
@@ -1460,7 +1473,6 @@ def _finish(
     state: str,
     error: str | None,
     now: str,
-    deactivate_token: tuple[int, str] | None = None,
 ) -> bool:
     """Record an attempt only while this worker still owns the claim.
 
@@ -1489,14 +1501,72 @@ def _finish(
             recorded_at=now,
         )
         _set_delivery_state(connection, notification_id, state)
-        if deactivate_token is not None:
-            person_id, token = deactivate_token
-            connection.execute(
-                "UPDATE push_endpoint SET active = 0"
-                " WHERE person_id = ? AND token = ? AND provider = 'FCM' AND active = 1",
-                (person_id, token),
-            )
         return True
+
+
+def _deliver_endpoints(
+    connection: sqlite3.Connection, *, claim: _Claim, person_id: int,
+    endpoints: list[sqlite3.Row], push: PushSender, view: NotificationView,
+    now: str, max_attempts: int,
+) -> tuple[str, str, str | None]:
+    results = {
+        int(row["endpoint_id"]): bool(row["sent"])
+        for row in connection.execute(
+            "SELECT endpoint_id, sent FROM notification_endpoint_result WHERE notification_id = ?",
+            (claim.notification_id,),
+        )
+    }
+    last_error = None
+    retrying = False
+    for endpoint in endpoints:
+        endpoint_id = int(endpoint["id"])
+        if endpoint_id in results:
+            continue
+        token = str(endpoint["token"])
+        error_text = None
+        invalid = False
+        try:
+            web_sender = getattr(push, "send_browser", None) if endpoint["web_session_id"] else None
+            if web_sender is not None:
+                web_sender(
+                    token=token, deep_link=view.deep_link, collapse_key=str(claim.notification_id),
+                    session_binding=browser_binding(str(endpoint["session_hash"])),
+                )
+            else:
+                push.send(
+                    token=token, title=view.title, body=view.body,
+                    deep_link=view.deep_link, collapse_key=str(claim.notification_id),
+                )
+        except Exception as error:
+            last_error = error_text = _sanitized_push_error(error)
+            invalid = _is_invalid_token_error(error)
+            if not getattr(error, "permanent", False) and claim.attempt_number < max_attempts:
+                retrying = True
+                continue
+        sent = error_text is None
+        with transaction(connection):
+            cursor = connection.execute(
+                "INSERT OR IGNORE INTO notification_endpoint_result"
+                " (notification_id, endpoint_id, sent, error)"
+                " SELECT id, ?, ?, ? FROM notification"
+                " WHERE id = ? AND delivery_state = 'SENDING' AND claimed_at = ?",
+                (endpoint_id, sent, error_text, claim.notification_id, claim.claimed_at),
+            )
+            if cursor.rowcount != 1:
+                return "FAILED", "FAILED", None
+            if invalid:
+                connection.execute(
+                    "UPDATE push_endpoint SET active = 0"
+                    " WHERE id = ? AND person_id = ? AND token = ? AND web_session_id IS ?",
+                    (endpoint_id, person_id, token, endpoint["web_session_id"]),
+                )
+        results[endpoint_id] = sent
+
+    if retrying:
+        return "FAILED", "FAILED", last_error
+    if any(results.values()):
+        return "SENT", "SENT", None
+    return "FAILED", "EXHAUSTED", last_error
 
 
 def deliver_pending(
@@ -1551,8 +1621,11 @@ def deliver_pending(
                 exhausted += 1
             continue
 
-        token = _active_endpoint_token(connection, recipient_id)
-        if token is None:
+        endpoints = _active_endpoints(connection, recipient_id, current)
+        if not endpoints and not connection.execute(
+            "SELECT 1 FROM notification_endpoint_result WHERE notification_id = ? AND sent = 1",
+            (notification_id,),
+        ).fetchone():
             if _finish(
                 connection,
                 notification_id=notification_id,
@@ -1582,48 +1655,20 @@ def deliver_pending(
                 exhausted += 1
             continue
 
-        try:
-            push.send(
-                token=token,
-                title=view.title,
-                body=view.body,
-                deep_link=view.deep_link,
-                collapse_key=str(notification_id),
-            )
-        except Exception as error:
-            permanent = bool(getattr(error, "permanent", False))
-            terminal = permanent or attempt_number >= effective.max_attempts
-            deactivate = (
-                (recipient_id, token) if _is_invalid_token_error(error) else None
-            )
-            finished = _finish(
-                connection,
-                notification_id=notification_id,
-                attempt_number=attempt_number,
-                claimed_at=claim.claimed_at,
-                outcome="FAILED",
-                state="EXHAUSTED" if terminal else "FAILED",
-                error=_sanitized_push_error(error),
-                now=current,
-                deactivate_token=deactivate,
-            )
-            if finished:
-                if terminal:
-                    exhausted += 1
-                else:
-                    retrying += 1
-        else:
-            if _finish(
-                connection,
-                notification_id=notification_id,
-                attempt_number=attempt_number,
-                claimed_at=claim.claimed_at,
-                outcome="SENT",
-                state="SENT",
-                error=None,
-                now=current,
-            ):
+        outcome, state, error = _deliver_endpoints(
+            connection, claim=claim, person_id=recipient_id, endpoints=endpoints,
+            push=push, view=view, now=current, max_attempts=effective.max_attempts,
+        )
+        if _finish(
+            connection, notification_id=notification_id, attempt_number=attempt_number,
+            claimed_at=claim.claimed_at, outcome=outcome, state=state, error=error, now=current,
+        ):
+            if state == "SENT":
                 sent += 1
+            elif state == "FAILED":
+                retrying += 1
+            else:
+                exhausted += 1
 
     return DeliveryBatch(
         attempted=len(claimed),

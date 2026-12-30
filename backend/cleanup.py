@@ -28,6 +28,7 @@ OFF_HOST_CLEANUP_IMPLEMENTED = False
 
 #: Ordered leaf-to-root so ``PRAGMA foreign_keys = ON`` holds throughout.
 FESTIVAL_TABLES: tuple[str, ...] = (
+    "notification_endpoint_result",
     "notification_read",
     "notification_attempt",
     "notification",

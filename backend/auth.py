@@ -26,7 +26,7 @@ import logging
 import secrets
 import sqlite3
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -69,6 +69,7 @@ class AuthenticatedPerson:
     person_id: int
     role: str
     vertical_ids: tuple[int, ...]
+    session_id: int | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, repr=False)
@@ -348,7 +349,7 @@ def authenticate(
         raise AuthError(REASON_AUTHENTICATION_FAILED)
     instant = _instant(now)
     row = connection.execute(
-        "SELECT s.person_id, s.expires_at, s.revoked_at, p.role, p.active"
+        "SELECT s.id AS session_id, s.person_id, s.expires_at, s.revoked_at, p.role, p.active"
         " FROM auth_session AS s"
         " JOIN person AS p ON p.id = s.person_id"
         " WHERE s.token_hash = ?",
@@ -375,6 +376,7 @@ def authenticate(
         person_id=person_id,
         role=str(row["role"]),
         vertical_ids=verticals,
+        session_id=int(row["session_id"]),
     )
 
 
@@ -452,6 +454,11 @@ def _record_attempt(
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def browser_binding(token_hash: str) -> str:
+    """An account and session marker for browser responses, never a credential."""
+    return hashlib.sha256(("asec-web-session:" + token_hash).encode()).hexdigest()
 
 
 def _roll_number_hash(roll_number: str) -> str:

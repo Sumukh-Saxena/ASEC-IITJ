@@ -17,6 +17,7 @@ import secrets
 import sqlite3
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from backend.ai.factory import describe_ai_status
@@ -67,6 +68,7 @@ except ImportError as error:  # pragma: no cover - exercised by a blocked import
 # Only importable once the guarded block above proved the framework is present,
 # so it cannot be hoisted above it.
 from backend.api.handlers import router  # noqa: E402
+from backend.api.web import guard_browser_session, register_web  # noqa: E402
 
 logger = logging.getLogger("asec.api")
 
@@ -145,6 +147,8 @@ def create_app(
                 " before starting production serve-api"
             )
     app.state.privacy_notice = privacy_notice
+    web_dist = config.get("ASEC_WEB_DIST")
+    app.state.web_enabled = bool(web_dist)
     app.state.festival_id = load_festival_id(config)
     app.state.otp_sender = (
         _UnconfiguredOtpSender() if otp_sender is None else otp_sender
@@ -153,6 +157,8 @@ def create_app(
     _register_error_handlers(app)
     _register_request_guard(app)
     app.include_router(router)
+    if web_dist:
+        register_web(app, Path(web_dist))
     return app
 
 
@@ -167,6 +173,7 @@ def run_server(app: FastAPI, *, host: str, port: int) -> None:
         host=host,
         port=port,
         log_level="info",
+        access_log=False,
         proxy_headers=False,
     )
 
@@ -207,9 +214,17 @@ def _register_request_guard(app: FastAPI) -> None:
         # client sent, and the framework reads the same cached copy.
         request._body = raw_body
         request.state.raw_body = raw_body
-        response = await call_next(request)
+        response: Response
+        try:
+            guard_browser_session(request)
+        except ApiError as error:
+            response = _error_response(request, error.code)
+        else:
+            response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers.update(SECURITY_HEADERS)
+        if cache := getattr(request.state, "web_asset_cache", None):
+            response.headers["Cache-Control"] = cache
         _log_request(request, response.status_code, request_id, started)
         return response
 

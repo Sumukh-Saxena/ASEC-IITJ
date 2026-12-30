@@ -37,6 +37,7 @@ from tests.deployment_fixtures import (
     SYNTHETIC_HMAC_KEY,
     write_profile,
 )
+from tests.migration_expectations import LATEST_MIGRATION_VERSION
 from tests.notification_fixtures import (
     add_notification,
     add_proposal,
@@ -165,7 +166,7 @@ def test_init_database_writes_identity_and_refuses_overwrite(tmp_path: Path) -> 
     assert result.database == profile.database_path
     assert result.backup_path is None
     assert 51 in result.applied
-    assert result.applied[-1] == 54
+    assert result.applied[-1] == LATEST_MIGRATION_VERSION
     assert result.applied == tuple(range(1, result.applied[-1] + 1))
 
     connection = connect(profile.database_path)
