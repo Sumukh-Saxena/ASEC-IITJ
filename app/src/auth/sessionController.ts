@@ -38,7 +38,7 @@ type SessionEntry = 'restore' | 'signIn';
 
 export interface SessionControllerOptions {
   api: SessionApi;
-  store: SessionStore;
+  store: Pick<SessionStore, 'load' | 'save' | 'clear'>;
   /** Push registration runs only after consent is resolved for sign-in or restore. */
   push?: PushSession;
   consent?: ConsentApi;
@@ -53,7 +53,7 @@ export interface SessionControllerOptions {
  */
 export class SessionController {
   private readonly api: SessionApi;
-  private readonly store: SessionStore;
+  private readonly store: SessionControllerOptions['store'];
   private readonly push?: PushSession;
   private readonly consent?: ConsentApi;
   private readonly allowDevLogin: boolean;

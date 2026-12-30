@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('testing','production')][string]$Environment,
     [Parameter(Mandatory)][ValidateSet(
-        'Health','Validate','Initialize','Start','Stop','Reset','ExportAndroid','Build',
+        'Health','Validate','Initialize','Start','Stop','Reset','ExportAndroid','Build','BuildWeb',
         'DatabaseStatus','Backup','Migrate','Recover','RosterCheck','RosterImport','Switch'
     )][string]$Action,
     [string]$LocalRoot = 'D:\ASEC-Local',
@@ -69,13 +69,17 @@ d = _load_toml(p)
 shared = shared_provider_path(d, p.parent)
 if shared != Path(sys.argv[2]).resolve():
     sys.exit("The mode must use the shared configuration under LocalRoot.")
-backend = _load_toml(shared).get("backend", {})
+providers = _load_toml(shared)
+backend = providers.get("backend", {})
+web = providers.get("web", {})
+web_dist = web.get("dist")
 f = d["festival"]
 print(json.dumps(dict(environment=f["environment"], edition=f["id"],
     database=str((p.parent / d.get("database", {}).get("path", "")).resolve()),
     logs=str((p.parent / d.get("logging", {}).get("directory", "logs")).resolve()),
     port=backend.get("port", 8765), host=backend.get("host", "127.0.0.1"),
-    guild=d.get("discord", {}).get("guild_id"), url=backend.get("public_url"))))
+    guild=d.get("discord", {}).get("guild_id"), url=backend.get("public_url"),
+    web_dist=str((shared.parent / web_dist).resolve()) if web_dist else None)))
 '@
     $shared = Join-Path $LocalRoot 'shared\providers.toml'
     $info = Invoke-Native $python @('-c',$inspect,$File,$shared) | ConvertFrom-Json
@@ -198,6 +202,9 @@ function Stop-ManagedProcesses([string]$StateFile) {
 }
 
 function Start-ManagedProcesses($Info, [string]$StateFile) {
+    if ($Info.web_dist -and !(Test-Path -LiteralPath (Join-Path $Info.web_dist 'index.html') -PathType Leaf)) {
+        throw 'The web application is enabled. Run BuildWeb before starting services.'
+    }
     if (Get-ChildItem -LiteralPath $deployments -Directory |
         Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'run-state.json') -PathType Leaf }) {
         throw 'Stop the running ASEC mode before starting services.'
@@ -233,6 +240,11 @@ function Start-ManagedProcesses($Info, [string]$StateFile) {
                     $Info.host -in @('::','::1')
                 ) { '[::1]' } else { $Info.host }
                 $null = Invoke-RestMethod -Uri "http://${probeHost}:$($Info.port)/readyz" -TimeoutSec 2
+                if ($Info.web_dist) {
+                    $webResponse = Invoke-WebRequest -Uri "$($Info.url.TrimEnd('/'))/app/manifest.webmanifest" -TimeoutSec 3
+                    $manifest = $webResponse.Content | ConvertFrom-Json
+                    if ($manifest.display -ne 'standalone') { throw 'PWA manifest verification failed.' }
+                }
                 return
             } catch { Start-Sleep -Milliseconds 500 }
         }
@@ -340,6 +352,27 @@ if other_mode in {"testing", "production"} and other_mode != sys.argv[3]:
         }
         'ExportAndroid' { Export-Android }
         'Build'         { Invoke-AndroidBuild }
+        'BuildWeb' {
+            $previousDist = $env:ASEC_WEB_DIST
+            try {
+                $env:ASEC_WEB_DIST = if ($info.web_dist) { $info.web_dist } else { Join-Path $artifactDirectory 'web' }
+                $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+                $sharedPackage = Join-Path $repo 'app\node_modules\@react-navigation\native\package.json'
+                if (!(Test-Path -LiteralPath $sharedPackage -PathType Leaf)) {
+                    Invoke-Native $npm @('--prefix', (Join-Path $repo 'app'), 'ci')
+                }
+                if (!$env:ASEC_WEB_TOOLCHAIN) {
+                    Invoke-Native $npm @('--prefix', (Join-Path $repo 'app\web'), 'ci', '--legacy-peer-deps')
+                }
+                Invoke-Native $npm @('--prefix', (Join-Path $repo 'app\web'), 'run', 'build')
+                foreach ($file in @('index.html','manifest.webmanifest','sw.js')) {
+                    if (!(Test-Path -LiteralPath (Join-Path $env:ASEC_WEB_DIST $file) -PathType Leaf)) {
+                        throw 'The web build did not produce all required files.'
+                    }
+                }
+                Write-Output "Web application build: $env:ASEC_WEB_DIST"
+            } finally { $env:ASEC_WEB_DIST = $previousDist }
+        }
 
     }
 }

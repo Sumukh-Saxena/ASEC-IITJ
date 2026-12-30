@@ -19,6 +19,7 @@ export interface SettingsScreenProps {
   api: DashboardApi;
   getToken: () => Promise<string | null>;
   push?: PushController;
+  browserNotifications?: React.ReactNode;
   onSignOut: () => Promise<void> | void;
   onRequestLeave?: (verticalId: number) => Promise<void>;
   onConnectDiscord?: () => void;
@@ -32,6 +33,7 @@ export function SettingsScreen({
   api,
   getToken,
   push,
+  browserNotifications,
   onSignOut,
   onRequestLeave,
   savePhone,
@@ -225,6 +227,7 @@ export function SettingsScreen({
       <Text style={styles.value}>Discord linking is optional and can be skipped. You may miss Discord task updates if you skip it.</Text>
       {me.discord_linked === true ? <Text style={styles.value}>Connected</Text>
         : onConnectDiscord ? <Button label="Connect Discord" variant="secondary" onPress={onConnectDiscord} /> : null}
+      {browserNotifications ?? <>
       <Text testID="settings-push-status" style={styles.meta}>
         {pushStatusLabel(pushState ?? 'unavailable')}
       </Text>
@@ -240,6 +243,7 @@ export function SettingsScreen({
           {systemSettingsError}
         </Text>
       ) : null}
+      </>}
 
       {onAppearance && <Button label="Appearance" variant="secondary" onPress={onAppearance} />}
       {onDevelopersLog ? (

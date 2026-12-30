@@ -7,6 +7,8 @@ import { ApiError, ApiErrorKind } from './errors';
 
 export interface ApiClientOptions {
   baseUrl: string;
+  /** Browser cookies carry authentication. The token argument binds the active tab to its session. */
+  cookieSession?: boolean;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
   /** One central hook for any 401; it must clear the local session. */
@@ -92,12 +94,14 @@ export class ApiClient {
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly cookieSession: boolean;
   private readonly onUnauthorized?: (failedToken?: string) => Promise<void> | void;
 
   constructor(options: ApiClientOptions) {
     this.baseUrl = normalizeBaseUrl(options.baseUrl);
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.cookieSession = options.cookieSession === true;
     this.onUnauthorized = options.onUnauthorized;
   }
 
@@ -157,7 +161,10 @@ export class ApiClient {
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
-    if (options.token) {
+    if (this.cookieSession) {
+      headers['X-ASEC-Web'] = '1';
+      if (options.token) headers['X-ASEC-Session'] = options.token;
+    } else if (options.token) {
       headers.Authorization = `Bearer ${options.token}`;
     }
     if (options.idempotencyKey) {
@@ -167,7 +174,7 @@ export class ApiClient {
     const init: RequestInit = {
       method: endpoint.method,
       headers,
-      credentials: 'omit',
+      credentials: this.cookieSession ? 'same-origin' : 'omit',
       signal: controller.signal,
     };
     if (options.body !== undefined) {

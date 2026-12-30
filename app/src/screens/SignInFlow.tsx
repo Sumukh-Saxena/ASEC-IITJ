@@ -16,6 +16,8 @@ export interface SignInFlowProps {
   signInWithGoogle: (idToken: string) => Promise<void>;
   /** Obtains a Firebase Google ID token from the configured Google/Firebase SDK. */
   getGoogleIdToken?: () => Promise<string>;
+  startBrowserSignIn?: () => Promise<void>;
+  browserSignInMessage?: string;
 }
 
 const UNKNOWN_PERSON_MESSAGE = 'Ask your AH to add you';
@@ -45,15 +47,21 @@ function messageForGoogleSignInError(error: unknown): string {
 export function SignInFlow({
   signInWithGoogle,
   getGoogleIdToken,
+  startBrowserSignIn,
+  browserSignInMessage,
 }: SignInFlowProps) {
   const styles = useThemedStyles(createStyles);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(browserSignInMessage ?? null);
   const [busy, setBusy] = useState(false);
 
   const handleSignIn = async () => {
     setBusy(true);
     setMessage(null);
     try {
+      if (startBrowserSignIn) {
+        await startBrowserSignIn();
+        return;
+      }
       if (!getGoogleIdToken) {
         setMessage('Google Sign-In is not configured on this build.');
         return;

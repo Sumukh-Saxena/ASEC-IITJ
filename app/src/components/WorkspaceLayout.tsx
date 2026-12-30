@@ -1,24 +1,25 @@
 import { fontFamily, useTheme, useThemedStyles } from '../theme/ThemeProvider';
 import { ThemeSchema, minTouchTarget } from '../theme/tokens';
 import React, { ReactNode, useEffect, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Pressable, Text } from '../theme/controls';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ThemeDecoration } from '../screens/AppearanceScreen';
 import { festivalAppearance } from '../theme/festivalAppearance';
 
 
-export function Segments<Key extends string>({ items, selected, onSelect, label, bottom, inboxCount }: {
+export function Segments<Key extends string>({ items, selected, onSelect, label, bottom, sidebar, inboxCount }: {
   items: readonly Key[];
   selected: Key;
   onSelect: (key: Key) => void;
   label: string;
   bottom?: boolean;
+  sidebar?: boolean;
   inboxCount?: number | null;
 }) {
   const styles = useThemedStyles(createStyles);
   return (
-    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.segments, bottom && styles.bottom]}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={[styles.segments, bottom && styles.bottom, sidebar && styles.sidebar]}>
       {items.map((item) => (
         <Pressable
           key={item}
@@ -29,7 +30,7 @@ export function Segments<Key extends string>({ items, selected, onSelect, label,
           } : undefined}
           accessibilityState={{ selected: item === selected }}
           onPress={() => onSelect(item)}
-          style={[styles.segment, item === selected && styles.selected]}
+          style={[styles.segment, sidebar && styles.sidebarItem, item === selected && styles.selected]}
         >
           <Text style={[styles.segmentLabel, item === selected && styles.selectedLabel]}>{item}{item === 'Inbox' && inboxCount ? ` (${inboxCount})` : ''}</Text>
         </Pressable>
@@ -76,6 +77,8 @@ export function WorkspaceLayout<Key extends string>({ items, selected, onSelect,
 }) {
   const styles = useThemedStyles(createStyles);
   const theme = useTheme();
+  const { width } = useWindowDimensions();
+  const sidebar = Platform.OS === 'web' && width >= 850;
   useEffect(() => {
     if (!focused || selected === items[0]) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -97,8 +100,13 @@ export function WorkspaceLayout<Key extends string>({ items, selected, onSelect,
           <Text style={styles.settingsLabel}>⚙</Text>
         </Pressable>
       </View>
-      <RetainedPanels items={items} selected={selected} render={render} />
-      <Segments items={items} selected={selected} onSelect={onSelect} label="Main navigation" bottom inboxCount={inboxCount} />
+      {sidebar ? <View style={styles.desktop}>
+        <Segments items={items} selected={selected} onSelect={onSelect} label="Main navigation" sidebar inboxCount={inboxCount} />
+        <RetainedPanels items={items} selected={selected} render={render} />
+      </View> : <>
+        <RetainedPanels items={items} selected={selected} render={render} />
+        <Segments items={items} selected={selected} onSelect={onSelect} label="Main navigation" bottom inboxCount={inboxCount} />
+      </>}
     </SafeAreaView>
   );
 }
@@ -119,6 +127,9 @@ const createStyles = ({ colors, spacing, fontSizes, borders, typography, fontWei
   settingsLabel: { color: colors.primary, fontSize: fontSizes["5xl"] },
   segments: { flexDirection: 'row', backgroundColor: colors.surface, borderBottomWidth: borders.standard, borderColor: colors.borderLight },
   bottom: { borderTopWidth: borders.standard, borderBottomWidth: 0 },
+  desktop: { flex: 1, flexDirection: 'row' },
+  sidebar: { width: 168, flexDirection: 'column', borderRightWidth: borders.standard },
+  sidebarItem: { flex: 0, alignItems: 'flex-start', paddingHorizontal: spacing['3xl'] },
   segment: { flex: 1, minHeight: minTouchTarget, paddingHorizontal: spacing.xs, paddingVertical: spacing.md, alignItems: 'center', justifyContent: 'center', borderBottomWidth: borders.accent, borderColor: colors.surface },
   selected: { borderColor: colors.primary, backgroundColor: components.navigation === 'tinted' ? colors.primaryLight : colors.surface },
   segmentLabel: { color: colors.textMuted, textAlign: 'center', fontWeight: fontWeights.semibold },

@@ -1,0 +1,22 @@
+html, body { margin: 0; height: 100%; background: #18212e; }
+body { font-family: system-ui, sans-serif; }
+#root {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 1260px);
+  height: 100%;
+  height: 100dvh;
+  margin: auto;
+  background: #fff;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+footer { padding: 12px 24px; background: #e9edf6; }
+.notice { padding: 8px 16px; background: #fff4cf; color: #1d2531; }
+.notice button { min-height: 44px; font: inherit; }
+:focus-visible { outline: 3px solid #2578dc !important; outline-offset: -3px; }
+input, textarea { scroll-margin-block: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; }
+}

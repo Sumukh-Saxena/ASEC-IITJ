@@ -47,6 +47,32 @@ Follow the [owner guide](OWNER_GUIDE.md) for the setup sequence. Both operationa
 
 Managed services derive the internal backend variables from these settings. Runtime defaults for SQLite, auth and session lifetime, request limits, idempotency, FCO timing, pagination, notification retries, Discord transport and readiness are defined in [backend/config.py](../backend/config.py). The environment-based workbench commands cover internal tests and engineering utilities. The AI, source polling and proposal configuration are dormant and need no provider keys.
 
+## Browser provider setup
+
+The current public web entry point is [ASEC Web](https://sumukh.tailbd2a58.ts.net/app/). Its path is `/app/` under `backend.public_url`; Testing and Production share the configured origin and run one mode at a time. The browser uses the same backend and SQLite database as Android within the selected mode.
+
+1. **Google Cloud → Google Auth Platform → Clients.** In the existing project, select or create a Web application OAuth client. Keep the Android client registration and signing fingerprints. Add `https://sumukh.tailbd2a58.ts.net` as an authorized JavaScript origin and `https://sumukh.tailbd2a58.ts.net/app/auth/google/callback` as an authorized redirect URI. Put the web client ID in `[web].google_client_id` and put its client secret in the protected shared `secrets.env` as `ASEC_WEB_GOOGLE_CLIENT_SECRET`. If a separate web client is used, authorize it as a Google provider client in the same Firebase Authentication project.
+2. **Firebase Console → Project settings → General.** Register a Web app in the existing project. Copy its `apiKey`, `appId`, and `messagingSenderId` to `[web].firebase_api_key`, `[web].firebase_app_id`, and `[web].firebase_sender_id`. Under **Authentication → Settings → Authorized domains**, add `sumukh.tailbd2a58.ts.net`. Keep the Google provider enabled.
+3. **Firebase Console → Project settings → Cloud Messaging → Web configuration → Web Push certificates.** Generate or select the project VAPID key pair and put the **public** key in `[web].firebase_vapid_key`. In the same Google Cloud project enable the **FCM Registration API** if needed. The existing worker uses the existing FCM HTTP v1 credential. Browser push settings remain unavailable until all three web push fields are supplied.
+4. **Discord Developer Portal → existing application → OAuth2 → Redirects.** Keep the Android callback `https://sumukh.tailbd2a58.ts.net/auth/discord/callback` and add the browser callback `https://sumukh.tailbd2a58.ts.net/app/auth/discord/callback`. The browser confirmation stays within the installed app's scope and is bound to the active browser session. Keep `https://sumukh.tailbd2a58.ts.net/discord/interactions` as the Interactions Endpoint URL.
+5. Add `[web].dist = "../artifacts/web"` to shared `providers.toml` using the `[web]` section example in [providers.toml.example](../deploy/providers.toml.example). Run `BuildWeb` then `Start` for the selected mode. The wrapper checks the PWA manifest over the configured HTTPS origin during startup. The HTML shell and immutable assets are served only under `/app/`.
+
+### Controlled migration for existing deployments
+
+Migration `0055_web_sessions_and_push.sql` adds optional session links to Discord OAuth states and push endpoints and records terminal delivery outcomes per endpoint. The existing Android session and endpoint fields remain valid. Apply separately to each selected deployment under the normal maintenance procedure, with services stopped. The following example is for Testing.
+
+```powershell
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Stop
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Backup
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Migrate -DryRun
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Migrate
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action DatabaseStatus
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action BuildWeb
+.\deploy\windows\Invoke-Asec.ps1 -Environment testing -Action Start
+```
+
+For Production use the actual production edition, with `-AllowProduction` on the actions that require it. Verify the backup and migration output before starting the upgraded services. The installed web shell caches public static assets only. Foreground and background push depend on the browser and permission, with physical iPhone delivery requiring a separate acceptance run. The current transport is FCM Web under EIR-04.
+
 ## Move to another machine
 
 1. Stop the active mode, produce a verified backup, and record its database identity, migration state, proxy configuration, and service account permissions. Preserve the original.

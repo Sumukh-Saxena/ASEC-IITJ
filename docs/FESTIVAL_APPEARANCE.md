@@ -2,6 +2,8 @@
 
 Edit [`app/src/theme/festivalAppearance.ts`](../app/src/theme/festivalAppearance.ts) to select the APK’s `defaultTheme`. The bundled IDs are `isekai-shift`, `asec-classic`, and `circuit`. The festival identity, the header branding options, and the Developer’s Log configuration are independent settings in the same file. Both managed modes install the same APK and use the same embedded defaults.
 
+The web build compiles the same presets and assets. Rebuild it with `Invoke-Asec.ps1 -Environment testing -Action BuildWeb` after changing festival appearance. Browser appearance preferences are stored per browser installation. The Android appearance preference remains on the handset.
+
 People can preview and choose a bundled preset in **Settings → Appearance**. Their choice is stored locally on the device and survives sign-out and restart. **Reset to festival default** clears that choice. If a stored or configured ID is unavailable, the app uses ASEC Classic.
 
 ## Define and register a preset

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   DarkTheme,
   DefaultTheme,
+  LinkingOptions,
   NavigationContainer,
   useNavigationContainerRef,
 } from '@react-navigation/native';
@@ -122,6 +123,13 @@ export interface RootNavigatorProps {
   teamApi?: TeamApi;
   festivalApi?: FestivalApi;
   coordinationApi?: CoordinationApi;
+  notificationRevision?: number;
+  browser?: {
+    startSignIn: () => Promise<void>;
+    signInMessage?: string;
+    linking: LinkingOptions<RootStackParamList>;
+    notificationSettings: React.ReactNode;
+  };
 }
 
 export function RootNavigator({
@@ -134,6 +142,8 @@ export function RootNavigator({
   teamApi,
   festivalApi,
   coordinationApi,
+  notificationRevision,
+  browser,
 }: RootNavigatorProps) {
   const theme = useTheme();
   const navigationTheme = theme.appearance === 'dark' ? DarkTheme : DefaultTheme;
@@ -141,6 +151,9 @@ export function RootNavigator({
   const [approvalCount, setApprovalCount] = useState<number | null>(null);
   const [escalationCount, setEscalationCount] = useState<number | null>(null);
   const [inboxRevision, setInboxRevision] = useState(0);
+  useEffect(() => {
+    if (notificationRevision) setInboxRevision((revision) => revision + 1);
+  }, [notificationRevision]);
   const [sentAnnouncementsVersion, setSentAnnouncementsVersion] = useState(0);
   const [verticals, setVerticals] = useState<VerticalSummary[]>([]);
   const [discordSkippedFor, setDiscordSkippedFor] = useState<number | null>(null);
@@ -386,6 +399,7 @@ export function RootNavigator({
   return (
     <NavigationContainer
       ref={navigationRef}
+      linking={browser?.linking}
       theme={{ ...navigationTheme, colors: {
         primary: theme.colors.primary, background: theme.colors.surfaceMuted,
         card: theme.colors.surface, text: theme.colors.textPrimary,
@@ -521,6 +535,7 @@ export function RootNavigator({
                       api={dashboardApi}
                       getToken={controller.getToken}
                       push={push}
+                      browserNotifications={browser?.notificationSettings}
                       onSignOut={controller.signOut}
                       savePhone={controller.saveMyPhone}
                       onConnectDiscord={() => navigation.navigate('ConnectDiscord')}
@@ -1103,6 +1118,8 @@ export function RootNavigator({
               <SignInFlow
                 signInWithGoogle={controller.signInWithGoogle}
                 getGoogleIdToken={() => getGoogleIdToken()}
+                startBrowserSignIn={browser?.startSignIn}
+                browserSignInMessage={browser?.signInMessage}
               />
             )}
           </Stack.Screen>
