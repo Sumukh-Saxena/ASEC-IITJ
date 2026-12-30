@@ -6,6 +6,7 @@ jest.mock('@react-navigation/native', () => {
   return {
     NavigationContainer: ({ children }: { children: React.ReactNode }) =>
       ReactLib.createElement(ReactLib.Fragment, null, children),
+    useIsFocused: () => true,
     useNavigationContainerRef: () => ({
       isReady: () => true,
       navigate: jest.fn(),
@@ -124,6 +125,22 @@ function createMocks() {
 }
 
 describe('Discord onboarding Skip for now', () => {
+  it('opens Tasks after a volunteer skips Discord and saves the required phone', async () => {
+    const { controller, dashboardApi, startDiscordLink } = createMocks();
+    const me = { id: 9, name: 'Test Volunteer', role: 'Volunteer', vertical_ids: [1], discord_linked: false };
+    const view = await render(<RootNavigator controller={controller} dashboardApi={dashboardApi} state={{ status: 'signedIn', me }} />);
+    await fireEvent.press(screen.getByText('Skip for now'));
+    expect(screen.getByText('Enter your phone number')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Tasks' })).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText('Phone number'), '+12025550101');
+    await fireEvent.press(screen.getByText('Save and continue'));
+    expect(controller.saveMyPhone).toHaveBeenCalledWith('+12025550101');
+    await view.rerender(<RootNavigator controller={controller} dashboardApi={dashboardApi}
+      state={{ status: 'signedIn', me: { ...me, phone: '+12025550101' } }} />);
+    expect(screen.getByRole('tab', { name: 'Tasks', selected: true })).toBeTruthy();
+    expect(startDiscordLink).not.toHaveBeenCalled();
+  });
+
   it('exits onboarding to Home without calling Discord OAuth or clearing auth/role', async () => {
     const { controller, dashboardApi, startDiscordLink, signOut } = createMocks();
     const initialState: SessionState = {
@@ -149,10 +166,8 @@ describe('Discord onboarding Skip for now', () => {
 
     await fireEvent.press(screen.getByText('Skip for now'));
 
-    await waitFor(() => expect(screen.getByText('Signed in')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Tasks', selected: true })).toBeTruthy());
     expect(screen.queryByText('Connect Discord (Optional)')).toBeNull();
-    expect(screen.getByText('Head User')).toBeTruthy();
-    expect(screen.getByText('Head')).toBeTruthy();
     expect(startDiscordLink).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
 
@@ -173,11 +188,11 @@ describe('Discord onboarding Skip for now', () => {
         dashboardApi={dashboardApi}
       />,
     );
-    expect(screen.getByText('Signed in')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Tasks', selected: true })).toBeTruthy();
     expect(screen.queryByText('Connect Discord (Optional)')).toBeNull();
 
     // Navigating to Settings must not reset skip state.
-    await fireEvent.press(screen.getByText('Settings'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
     await waitFor(() =>
       expect(screen.getByTestId('settings-system-settings')).toBeTruthy(),
     );
@@ -186,7 +201,7 @@ describe('Discord onboarding Skip for now', () => {
     await rendered.unmount();
   });
 
-  it('preserves reconnect ConnectDiscord Skip navigating back to Home', async () => {
+  it('preserves reconnect ConnectDiscord Skip returning to Settings', async () => {
     const { controller, dashboardApi, startDiscordLink } = createMocks();
     const state: SessionState = {
       status: 'signedIn',
@@ -209,17 +224,20 @@ describe('Discord onboarding Skip for now', () => {
 
     // Skip initial onboarding.
     await fireEvent.press(screen.getByText('Skip for now'));
-    await waitFor(() => expect(screen.getByText('Signed in')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Tasks', selected: true })).toBeTruthy());
 
-    // Open reconnect flow from Home warning banner.
+    // Open reconnect from the permanent warning in Settings.
+    await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByText('Head User')).toBeTruthy();
+    expect(screen.getByText('Head')).toBeTruthy();
     await fireEvent.press(screen.getByText('Connect Discord'));
     await waitFor(() =>
       expect(screen.getByText('Connect Discord (Optional)')).toBeTruthy(),
     );
 
-    // Skip from reconnect flow should navigate back to Home.
+    // Skip from reconnect flow returns to Settings.
     await fireEvent.press(screen.getByText('Skip for now'));
-    await waitFor(() => expect(screen.getByText('Signed in')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('settings-system-settings')).toBeTruthy());
     expect(screen.queryByText('Connect Discord (Optional)')).toBeNull();
     expect(startDiscordLink).not.toHaveBeenCalled();
 

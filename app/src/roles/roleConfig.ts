@@ -1,5 +1,21 @@
 export type RoleKey = 'volunteer' | 'ah' | 'head' | 'admin' | 'fc' | 'fco';
 
+export type WorkspaceTab = 'Tasks' | 'Team' | 'Overview' | 'Inbox' | 'System';
+
+const WORKSPACE_TABS: Record<RoleKey, readonly WorkspaceTab[]> = {
+  volunteer: ['Tasks', 'Inbox'],
+  ah: ['Tasks', 'Team', 'Inbox'],
+  head: ['Tasks', 'Team', 'Overview', 'Inbox'],
+  fc: ['Tasks', 'Team', 'Overview', 'Inbox'],
+  fco: ['Tasks', 'Team', 'Overview', 'Inbox'],
+  admin: ['System', 'Inbox'],
+};
+
+export function getWorkspaceTabs(role: string): readonly WorkspaceTab[] {
+  const key = normalizeRole(role);
+  return key ? WORKSPACE_TABS[key] : ['Inbox'];
+}
+
 /** Single mapping for all role display strings in the app. */
 export const ROLE_LABELS: Record<RoleKey, string> = {
   volunteer: 'Volunteer',

@@ -1,13 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useThemedStyles, fontFamily } from '../theme/ThemeProvider';
+import { ThemeSchema } from '../theme/tokens';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from '../theme/controls';
 import appPackage from '../../package.json';
+import { festivalAppearance } from '../theme/festivalAppearance';
 import { Person, VerticalManagerEntry } from '../api/contract';
 import { ApiError } from '../api/errors';
 import { Button } from '../components/Button';
 import { DashboardApi } from '../dashboard/dashboardApi';
 import { PushController } from '../push/pushController';
 import { usePushState } from '../push/usePushState';
-import { spacing } from '../theme/tokens';
+
 import { messageForApiError, pushStatusLabel } from './messages';
 
 export interface SettingsScreenProps {
@@ -17,6 +21,9 @@ export interface SettingsScreenProps {
   push?: PushController;
   onSignOut: () => Promise<void> | void;
   onRequestLeave?: (verticalId: number) => Promise<void>;
+  onConnectDiscord?: () => void;
+  onAppearance?: () => void;
+  onDevelopersLog?: () => void;
   savePhone?: (phone: string) => Promise<void>;
 }
 
@@ -28,7 +35,20 @@ export function SettingsScreen({
   onSignOut,
   onRequestLeave,
   savePhone,
+  onConnectDiscord,
+  onAppearance,
+  onDevelopersLog,
 }: SettingsScreenProps) {
+  const styles = useThemedStyles(createStyles);
+  const versionTaps = useRef(0);
+  const onVersionTap = () => {
+    if (!onDevelopersLog || !festivalAppearance.developersLog.enabled) return;
+    versionTaps.current += 1;
+    if (versionTaps.current === festivalAppearance.developersLog.versionTaps) {
+      versionTaps.current = 0;
+      onDevelopersLog();
+    }
+  };
   const [managers, setManagers] = useState<VerticalManagerEntry[]>([]);
   const [managerLoaded, setManagerLoaded] = useState(false);
   const [managerLoading, setManagerLoading] = useState(true);
@@ -201,6 +221,10 @@ export function SettingsScreen({
         <Text style={styles.value}>No manager listed</Text>
       )}
 
+      <Text accessibilityRole="header" style={styles.label}>Discord</Text>
+      <Text style={styles.value}>Discord linking is optional and can be skipped. You may miss Discord task updates if you skip it.</Text>
+      {me.discord_linked === true ? <Text style={styles.value}>Connected</Text>
+        : onConnectDiscord ? <Button label="Connect Discord" variant="secondary" onPress={onConnectDiscord} /> : null}
       <Text testID="settings-push-status" style={styles.meta}>
         {pushStatusLabel(pushState ?? 'unavailable')}
       </Text>
@@ -217,7 +241,12 @@ export function SettingsScreen({
         </Text>
       ) : null}
 
-      <Text style={styles.meta}>Version {appPackage.version}</Text>
+      {onAppearance && <Button label="Appearance" variant="secondary" onPress={onAppearance} />}
+      {onDevelopersLog ? (
+        <Button label={`Version ${appPackage.version}`} variant="secondary" onPress={onVersionTap} />
+      ) : (
+        <Text style={styles.meta}>Version {appPackage.version}</Text>
+      )}
 
       <Button
         label="Sign out"
@@ -230,22 +259,22 @@ export function SettingsScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  container: { padding: 20, gap: 6, backgroundColor: '#ffffff', flexGrow: 1 },
-  heading: { color: '#111827', fontSize: 24, fontWeight: '700', marginBottom: 10 },
-  label: { color: '#6b7280', fontSize: 13, fontWeight: '600', marginTop: 12 },
-  value: { color: '#111827', fontSize: 17 },
-  meta: { color: '#4b5563', fontSize: 14, marginTop: 18 },
-  error: { color: '#b91c1c', fontSize: 14, marginTop: 6 },
-  phoneSection: { marginTop: 6 },
+const createStyles = ({ colors, radii, spacing, fontSizes, typography, borders, fontWeights }: ThemeSchema) => StyleSheet.create({
+  container: { padding: spacing["4xl"], gap: spacing.sm, backgroundColor: colors.surface, flexGrow: 1 },
+  heading: { fontFamily: fontFamily(typography.display), color: colors.textPrimary, fontSize: fontSizes["5xl"], fontWeight: fontWeights.bold, marginBottom: spacing.lg },
+  label: { color: colors.textSubtle, fontSize: fontSizes.sm, fontWeight: fontWeights.semibold, marginTop: spacing.xl },
+  value: { color: colors.textPrimary, fontSize: fontSizes.xl },
+  meta: { color: colors.textMuted, fontSize: fontSizes.md, marginTop: spacing["4xl"] },
+  error: { color: colors.destructive, fontSize: fontSizes.md, marginTop: spacing.sm },
+  phoneSection: { marginTop: spacing.sm },
   input: {
-    borderWidth: 1,
-    borderColor: '#9ca3af',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: '#111827',
+    borderWidth: borders.standard,
+    borderColor: colors.borderStrong,
+    borderRadius: radii.md,
+    paddingHorizontal: spacing.xl,
+    paddingVertical: spacing.lg,
+    fontSize: fontSizes.base,
+    color: colors.textPrimary,
   },
   secondaryButton: {
     alignSelf: 'flex-start',

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  DarkTheme,
+  DefaultTheme,
   NavigationContainer,
   useNavigationContainerRef,
 } from '@react-navigation/native';
@@ -10,7 +12,7 @@ import { DashboardApi } from '../dashboard/dashboardApi';
 import { NotificationsApi } from '../notifications/notificationsApi';
 import { dispatchPushIntent, PushRouteIntent } from '../push/deepLink';
 import { PushController } from '../push/pushController';
-import { HomeScreen } from '../screens/HomeScreen';
+import { FestivalWorkspace } from './FestivalWorkspace';
 import { AhCreatedTaskDetailScreen } from '../screens/AhCreatedTaskDetailScreen';
 import { AdminDashboardScreen } from '../screens/AdminDashboardScreen';
 import { AhCreatedTasksScreen } from '../screens/AhCreatedTasksScreen';
@@ -25,12 +27,16 @@ import { HeadOverviewScreen } from '../screens/HeadOverviewScreen';
 import { LoadingScreen } from '../screens/LoadingScreen';
 import { NotificationInboxScreen } from '../screens/NotificationInboxScreen';
 import { TeamScreen } from '../screens/TeamScreen';
+import { TeamPersonTasksScreen } from '../screens/TeamPersonTasksScreen';
 import { RestoreErrorScreen } from '../screens/RestoreErrorScreen';
 import { SignInFlow } from '../screens/SignInFlow';
 import { DebugIdentityScreen } from '../screens/DebugIdentityScreen';
 import { ANDROID_CONFIG } from '../config';
 import { PrivacyConsentScreen } from '../screens/PrivacyConsentScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
+import { AppearanceScreen, DevelopersLogScreen } from '../screens/AppearanceScreen';
+import { useTheme } from '../theme/ThemeProvider';
+import { festivalAppearance } from '../theme/festivalAppearance';
 import { TaskDetailScreen } from '../screens/TaskDetailScreen';
 import { WorkListScreen } from '../screens/WorkListScreen';
 import { VolunteerTasksScreen } from '../screens/VolunteerTasksScreen';
@@ -38,7 +44,7 @@ import { TasksApi } from '../tasks/tasksApi';
 import { TeamApi } from '../teamApi';
 import { FestivalApi } from '../festival/festivalApi';
 import { CoordinationApi } from '../coordination/coordinationApi';
-import { TaskScope, VerticalSummary } from '../api/contract';
+import { TaskScope, TeamMember, VerticalSummary } from '../api/contract';
 import {
   CoordinationScreen,
   CoordinationTaskDetailScreen,
@@ -59,6 +65,8 @@ export type RootStackParamList = {
   SignIn: undefined;
   Home: undefined;
   Settings: undefined;
+  Appearance: undefined;
+  DevelopersLog: undefined;
   Notifications: { bannerMessage?: string } | undefined;
   MyTasks: undefined;
   OpenTasks: undefined;
@@ -69,11 +77,14 @@ export type RootStackParamList = {
   CreateTask: undefined;
   FcoCreateTask: undefined;
   ConnectDiscordOnboarding: undefined;
+  PhoneOnboarding: undefined;
   ConnectDiscord: undefined;
   CreatedTaskDetail: { taskId: number };
   Approvals: undefined;
   ApprovalDetail: { requestId: number };
-  Team: undefined;
+  Team: { verticalId?: number; verticalIds?: number[] } | undefined;
+  TeamPerson: { person: TeamMember; verticalId?: number; verticalName?: string };
+  LeaveRequests: undefined;
   HeadOverview: undefined;
   AdminDashboard: undefined;
   RestoreError: undefined;
@@ -124,20 +135,36 @@ export function RootNavigator({
   festivalApi,
   coordinationApi,
 }: RootNavigatorProps) {
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [approvalCount, setApprovalCount] = useState(0);
-  const [escalationCount, setEscalationCount] = useState(0);
+  const theme = useTheme();
+  const navigationTheme = theme.appearance === 'dark' ? DarkTheme : DefaultTheme;
+  const [unreadCount, setUnreadCount] = useState<number | null>(null);
+  const [approvalCount, setApprovalCount] = useState<number | null>(null);
+  const [escalationCount, setEscalationCount] = useState<number | null>(null);
+  const [inboxRevision, setInboxRevision] = useState(0);
   const [sentAnnouncementsVersion, setSentAnnouncementsVersion] = useState(0);
   const [verticals, setVerticals] = useState<VerticalSummary[]>([]);
-  const [discordSkipped, setDiscordSkipped] = useState(false);
+  const [discordSkippedFor, setDiscordSkippedFor] = useState<number | null>(null);
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   const pendingIntentRef = useRef<PushRouteIntent | null>(null);
   const signedInRole = state.status === 'signedIn' ? state.me.role : null;
+  const signedInId = state.status === 'signedIn' ? state.me.id : null;
+  const discordSkipped = signedInId !== null && discordSkippedFor === signedInId;
+  const workspaceReady = state.status === 'signedIn' &&
+    (discordSkipped || state.me.discord_linked !== false) &&
+    (signedInRole?.trim().toLowerCase() !== 'volunteer' || Boolean(state.me.phone));
   const canManageAnnouncements =
     signedInRole !== null &&
     ['fc', 'fco'].includes(signedInRole.trim().toLowerCase());
   const isAdmin =
     signedInRole !== null && signedInRole.trim().toLowerCase() === 'admin';
+
+  useEffect(() => {
+    if (state.status === 'signedOut') {
+      setDiscordSkippedFor(null);
+      setVerticals([]);
+      pendingIntentRef.current = null;
+    }
+  }, [state.status]);
 
   useEffect(() => {
     if (state.status !== 'signedIn' || !dashboardApi) {
@@ -159,11 +186,11 @@ export function RootNavigator({
     return () => {
       live = false;
     };
-  }, [state.status, controller, dashboardApi]);
+  }, [state.status, signedInId, controller, dashboardApi]);
 
   const flushIntent = useCallback(
     (intent: PushRouteIntent) => {
-      if (state.status !== 'signedIn' || !navigationRef.isReady()) {
+      if (!workspaceReady || !navigationRef.isReady()) {
         pendingIntentRef.current = intent;
         return;
       }
@@ -223,7 +250,7 @@ export function RootNavigator({
       });
     },
     [
-      state.status,
+      workspaceReady,
       signedInRole,
       navigationRef,
       tasksApi,
@@ -240,21 +267,22 @@ export function RootNavigator({
       return undefined;
     }
     return push.onInboxIntent((intent) => {
+      setInboxRevision((revision) => revision + 1);
       flushIntent(intent);
     });
   }, [push, flushIntent]);
 
   useEffect(() => {
-    if (state.status === 'signedIn' && pendingIntentRef.current) {
+    if (workspaceReady && pendingIntentRef.current) {
       const pending = pendingIntentRef.current;
       pendingIntentRef.current = null;
       flushIntent(pending);
     }
-  }, [state.status, flushIntent]);
+  }, [workspaceReady, flushIntent]);
 
   useEffect(() => {
     if (state.status !== 'signedIn' || !notificationsApi) {
-      setUnreadCount(0);
+      setUnreadCount(null);
       return;
     }
     let cancelled = false;
@@ -269,22 +297,22 @@ export function RootNavigator({
           setUnreadCount(res.notifications.length);
         }
       } catch {
-        // Home unread badge is best-effort; inbox shows the full error state.
+        if (!cancelled) setUnreadCount(null);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [state.status, controller, notificationsApi]);
+  }, [state.status, signedInId, controller, notificationsApi, inboxRevision]);
 
   useEffect(() => {
     if (state.status !== 'signedIn' || !dashboardApi) {
-      setApprovalCount(0);
+      setApprovalCount(null);
       return;
     }
     const role = state.me.role.trim().toLowerCase();
     if (role !== 'ah' && role !== 'head' && role !== 'fco') {
-      setApprovalCount(0);
+      setApprovalCount(null);
       return;
     }
     let cancelled = false;
@@ -311,13 +339,13 @@ export function RootNavigator({
           setApprovalCount(response.attention.approvals);
         }
       } catch {
-        // The approval list remains the authoritative place to load the queue.
+        if (!cancelled) setApprovalCount(null);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [state, controller, dashboardApi]);
+  }, [state, controller, dashboardApi, inboxRevision]);
 
   useEffect(() => {
     if (
@@ -325,7 +353,7 @@ export function RootNavigator({
       !coordinationApi ||
       state.me.role.trim().toLowerCase() !== 'fco'
     ) {
-      setEscalationCount(0);
+      setEscalationCount(null);
       return;
     }
     let cancelled = false;
@@ -343,13 +371,13 @@ export function RootNavigator({
           );
         }
       } catch {
-        // Home escalation badge is best-effort; the inbox shows its own error.
+        if (!cancelled) setEscalationCount(null);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [state, controller, coordinationApi]);
+  }, [state, controller, coordinationApi, inboxRevision]);
 
   if (state.status === 'loading') {
     return <LoadingScreen />;
@@ -358,6 +386,11 @@ export function RootNavigator({
   return (
     <NavigationContainer
       ref={navigationRef}
+      theme={{ ...navigationTheme, colors: {
+        primary: theme.colors.primary, background: theme.colors.surfaceMuted,
+        card: theme.colors.surface, text: theme.colors.textPrimary,
+        border: theme.colors.borderLight, notification: theme.colors.warningAccent,
+      } }}
       onReady={() => {
         if (pendingIntentRef.current) {
           const pending = pendingIntentRef.current;
@@ -374,95 +407,41 @@ export function RootNavigator({
             {() => (
               <ConnectDiscordScreen
                 startDiscordLink={controller.startDiscordLink}
-                onSkip={() => setDiscordSkipped(true)}
+                onSkip={() => setDiscordSkippedFor(state.me.id)}
               />
             )}
           </Stack.Screen>
         ) : state.status === 'signedIn' &&
           state.me.role.trim().toLowerCase() === 'volunteer' &&
           !state.me.phone ? (
-          <Stack.Screen name="Settings">
+          <Stack.Screen name="PhoneOnboarding">
             {() => <PhoneOnboardingScreen savePhone={controller.saveMyPhone} />}
           </Stack.Screen>
         ) : state.status === 'signedIn' ? (
           <>
-            <Stack.Screen name="Home">
+            <Stack.Screen name="Home" listeners={{
+              focus: () => setInboxRevision((revision) => revision + 1),
+            }}>
               {({ navigation }) => (
-                <HomeScreen
+                <FestivalWorkspace
+                  key={`${state.me.id}:${state.me.role}`}
                   me={state.me}
-                  onSignOut={controller.signOut}
-                  push={push}
+                  navigation={navigation}
+                  controller={controller}
+                  verticals={verticals}
+                  notificationsApi={notificationsApi}
+                  tasksApi={tasksApi}
+                  dashboardApi={dashboardApi}
+                  teamApi={teamApi}
+                  festivalApi={festivalApi}
+                  coordinationApi={coordinationApi}
                   unreadCount={unreadCount}
                   approvalCount={approvalCount}
                   escalationCount={escalationCount}
-                  onOpenNotifications={
-                    notificationsApi
-                      ? () => navigation.navigate('Notifications')
-                      : undefined
-                  }
-                  onOpenFestivalOverview={festivalApi ? () => navigation.navigate('FestivalOverview') : undefined}
-                  onOpenFestivalHeads={festivalApi ? () => navigation.navigate('FestivalHeads') : undefined}
-                  onOpenAhContacts={festivalApi ? () => navigation.navigate('AhContacts') : undefined}
-                  onOpenAnnouncements={festivalApi ? () => navigation.navigate('Announcements') : undefined}
-                  onOpenFestivalTasks={festivalApi ? () => navigation.navigate('FestivalTasks') : undefined}
-                  onOpenAssignedFestivalTasks={festivalApi ? () => navigation.navigate('AssignedFestivalTasks') : undefined}
-                  onOpenCoordination={coordinationApi ? () => navigation.navigate('Coordination') : undefined}
-                  onOpenEscalations={coordinationApi ? () => navigation.navigate('Escalations') : undefined}
-                  onOpenTeam={teamApi ? () => navigation.navigate('Team') : undefined}
-                  onOpenMyTasks={
-                    tasksApi?.delegations
-                      ? () => navigation.navigate('WorkList', { scope: 'assigned' })
-                      : dashboardApi && canNavigateLegacyWorkScreens(state.me.role)
-                      ? () => navigation.navigate('MyTasks')
-                      : undefined
-                  }
-                  onOpenOpenTasks={
-                    dashboardApi && canNavigateLegacyWorkScreens(state.me.role)
-                      ? () => navigation.navigate('OpenTasks')
-                      : undefined
-                  }
-                  onOpenCreatedTasks={
-                    tasksApi?.createdProgress
-                      ? () => navigation.navigate('WorkList', { scope: 'created' })
-                      : dashboardApi && canNavigateLegacyWorkScreens(state.me.role)
-                      ? () => navigation.navigate('CreatedTasks')
-                      : undefined
-                  }
-                  onOpenDelegatedTasks={tasksApi?.delegations ? () => navigation.navigate('WorkList', { scope: 'delegated' }) : undefined}
-                  onOpenCreateTask={
-                    signedInRole?.trim().toLowerCase() === 'fc' && festivalApi
-                      ? () => navigation.navigate('FestivalTaskCreate')
-                      : dashboardApi &&
-                    tasksApi &&
-                    canNavigateLegacyWorkScreens(state.me.role)
-                      ? () => navigation.navigate('CreateTask')
-                      : undefined
-                  }
-                  onOpenVerticalOverview={
-                    dashboardApi && state.me.role.trim().toLowerCase() === 'head'
-                      ? () => navigation.navigate('HeadOverview')
-                      : undefined
-                  }
-                  onOpenApprovals={
-                    dashboardApi &&
-                    ['ah', 'head', 'fco'].includes(
-                      state.me.role.trim().toLowerCase(),
-                    )
-                      ? () => navigation.navigate('Approvals')
-                      : undefined
-                  }
-                  onOpenSettings={() => navigation.navigate('Settings')}
-                  onOpenConnectDiscord={() => navigation.navigate('ConnectDiscord')}
-                  onOpenFcoCreateTask={
-                    tasksApi
-                      ? () => navigation.navigate('FcoCreateTask')
-                      : undefined
-                  }
-                  onOpenAdminDashboard={
-                    dashboardApi && isAdmin
-                      ? () => navigation.navigate('AdminDashboard')
-                      : undefined
-                  }
+                  onUnreadCountChange={setUnreadCount}
+                  onOpenIntent={flushIntent}
+                  inboxRevision={inboxRevision}
+                  onQueueChanged={() => setInboxRevision((revision) => revision + 1)}
                 />
               )}
             </Stack.Screen>
@@ -484,17 +463,32 @@ export function RootNavigator({
             ) : null}
             {dashboardApi ? (
               <>
-                {teamApi && ['fc', 'fco', 'head', 'ah'].includes(state.me.role.trim().toLowerCase()) ? (
-                  <Stack.Screen name="Team" options={{ headerShown: true, title: 'My team' }}>
-                    {() => (
+                {teamApi && ['fc', 'fco', 'head', 'ah'].includes(state.me.role.trim().toLowerCase()) ? (<>
+                  <Stack.Screen name="Team" options={{ headerShown: true, title: 'Team' }}>
+                    {({ route, navigation }) => (
                       <TeamScreen
                         api={teamApi}
                         getToken={controller.getToken}
                         role={state.me.role}
+                        initialVerticalId={route.params?.verticalId ?? route.params?.verticalIds?.[0]}
+                        onOpenPerson={(person, verticalId, verticalName) => navigation.push('TeamPerson', { person, verticalId, verticalName })}
+                        onOpenLeaveRequests={signedInRole?.trim().toLowerCase() === 'ah' ? () => navigationRef.navigate('LeaveRequests') : undefined}
                         verticalIds={state.me.vertical_ids}
                         verticals={verticals}
                       />
                     )}
+                  </Stack.Screen>
+                  <Stack.Screen name="TeamPerson" options={{ headerShown: true, title: 'Team member' }}>
+                    {({ route, navigation }) => <TeamPersonTasksScreen api={teamApi} getToken={controller.getToken}
+                      person={route.params.person} verticalId={route.params.verticalId} verticalName={route.params.verticalName}
+                      onOpenMember={(person) => navigation.push('TeamPerson', { ...route.params, person })} />}
+                  </Stack.Screen>
+                </>) : null}
+                {teamApi && signedInRole?.trim().toLowerCase() === 'ah' ? (
+                  <Stack.Screen name="LeaveRequests" options={{ headerShown: true, title: 'Leave requests' }}>
+                    {() => <TeamScreen api={teamApi} getToken={controller.getToken} role={state.me.role}
+                      verticalIds={state.me.vertical_ids} verticals={verticals} leaveOnly
+                      onLeaveDecision={() => setInboxRevision((revision) => revision + 1)} />}
                   </Stack.Screen>
                 ) : null}
                 <Stack.Screen name="ConnectDiscord">
@@ -505,7 +499,7 @@ export function RootNavigator({
                     />
                   )}
                 </Stack.Screen>
-                {tasksApi ? (
+                {tasksApi && signedInRole?.trim().toLowerCase() === 'fco' ? (
                   <Stack.Screen name="FcoCreateTask">
                     {({ navigation }) => (
                       <CreateFcoTaskScreen
@@ -521,7 +515,7 @@ export function RootNavigator({
                   name="Settings"
                   options={{ headerShown: true, title: 'Settings' }}
                 >
-                  {() => (
+                  {({ navigation }) => (
                     <SettingsScreen
                       me={state.me}
                       api={dashboardApi}
@@ -529,6 +523,9 @@ export function RootNavigator({
                       push={push}
                       onSignOut={controller.signOut}
                       savePhone={controller.saveMyPhone}
+                      onConnectDiscord={() => navigation.navigate('ConnectDiscord')}
+                      onAppearance={() => navigation.navigate('Appearance')}
+                      onDevelopersLog={festivalAppearance.developersLog.enabled ? () => navigation.navigate('DevelopersLog') : undefined}
                       onRequestLeave={
                         teamApi?.createLeaveRequest
                           ? async (verticalId) => {
@@ -541,6 +538,10 @@ export function RootNavigator({
                     />
                   )}
                 </Stack.Screen>
+                <Stack.Screen name="Appearance" component={AppearanceScreen} options={{ headerShown: true, title: 'Appearance' }} />
+                {festivalAppearance.developersLog.enabled && (
+                  <Stack.Screen name="DevelopersLog" component={DevelopersLogScreen} options={{ headerShown: true, title: "Developer's Log" }} />
+                )}
                 {isAdmin ? (
                   <Stack.Screen
                     name="AdminDashboard"
@@ -586,14 +587,12 @@ export function RootNavigator({
                           onOpenHeadsContacts={
                             state.me.role.trim().toLowerCase() === 'fco'
                               ? (verticalIds) =>
-                                  navigation.navigate('FestivalHeads', {
-                                    verticalIds,
-                                  })
+                                  navigation.navigate(teamApi ? 'Team' : 'FestivalHeads', { verticalIds })
                               : undefined
                           }
                           onDecisionSaved={(changed) => {
                             if (changed) {
-                              setApprovalCount((count) => Math.max(0, count - 1));
+                              setInboxRevision((revision) => revision + 1);
                             }
                           }}
                         />
@@ -828,6 +827,7 @@ export function RootNavigator({
                         api={festivalApi}
                         mode={route.params.mode}
                         taskId={route.params.taskId}
+                        showBack={false}
                         getToken={controller.getToken}
                         onBack={() => navigation.goBack()}
                       />
@@ -1054,7 +1054,7 @@ export function RootNavigator({
                     onOpenHeadsContacts={
                       state.me.role.trim().toLowerCase() === 'fco' && festivalApi
                         ? (verticalIds) =>
-                            navigation.navigate('FestivalHeads', { verticalIds })
+                            navigation.navigate(teamApi && dashboardApi ? 'Team' : 'FestivalHeads', { verticalIds })
                         : undefined
                     }
                   />

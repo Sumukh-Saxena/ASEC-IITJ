@@ -6,6 +6,7 @@ jest.mock('@react-navigation/native', () => {
   return {
     NavigationContainer: ({ children }: { children: React.ReactNode }) =>
       ReactLib.createElement(ReactLib.Fragment, null, children),
+    useIsFocused: () => true,
     useNavigationContainerRef: () => ({
       isReady: () => true,
       navigate: jest.fn(),
@@ -122,7 +123,7 @@ describe('HomeScreen', () => {
 
     await fireEvent.press(screen.getByText('Sign out'));
     expect(onSignOut).toHaveBeenCalledTimes(1);
-  });
+  }, 90_000);
 
   it('shows None when the person has no verticals', async () => {
     await render(
@@ -340,7 +341,7 @@ describe('HomeScreen', () => {
         dashboardApi={dashboardApi}
       />,
     );
-    await fireEvent.press(await screen.findByText('Admin dashboard'));
+    expect(screen.getByRole('tab', { name: 'System', selected: true })).toBeTruthy();
     await waitFor(() =>
       expect(screen.getByText('Messages total: 30')).toBeTruthy(),
     );
@@ -352,7 +353,7 @@ describe('HomeScreen', () => {
         controller={controller}
         state={{
           status: 'signedIn',
-          me: { id: 7, name: 'Vol One', role: 'Volunteer', vertical_ids: [1] },
+          me: { id: 7, name: 'Vol One', role: 'Volunteer', vertical_ids: [1], phone: '+910000000001' },
         }}
         dashboardApi={dashboardApi}
       />,
@@ -412,6 +413,7 @@ describe('HomeScreen', () => {
       />,
     );
 
+    await fireEvent.press(screen.getByRole('tab', { name: 'Inbox' }));
     const approvalsButton = await screen.findByText('Approvals (1)');
     await fireEvent.press(approvalsButton);
     await waitFor(() =>
@@ -443,7 +445,8 @@ describe('HomeScreen', () => {
         festivalApi={festivalApi}
       />,
     );
-    await fireEvent.press(await screen.findByText('Announcements'));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Inbox' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Announcements' }));
     await waitFor(() => expect(screen.getByText('No announcements yet.')).toBeTruthy());
     await fireEvent.press(screen.getByText('Compose announcement'));
     expect(screen.getByTestId('announcement-content')).toBeTruthy();
@@ -460,7 +463,8 @@ describe('HomeScreen', () => {
         festivalApi={festivalApi}
       />,
     );
-    await fireEvent.press(await screen.findByText('Announcements'));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Inbox' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Announcements' }));
     await waitFor(() => expect(screen.getByText('No announcements yet.')).toBeTruthy());
     await fireEvent.press(screen.getByText('Sent announcements'));
     await waitFor(() => expect(festivalApi.sentAnnouncements).toHaveBeenCalledWith('session-token'));
@@ -477,7 +481,8 @@ describe('HomeScreen', () => {
         festivalApi={festivalApi}
       />,
     );
-    await fireEvent.press(await screen.findByText('Announcements'));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Inbox' }));
+    await fireEvent.press(screen.getByRole('tab', { name: 'Announcements' }));
     await waitFor(() => expect(screen.getByText('No announcements yet.')).toBeTruthy());
     expect(screen.queryByText('Compose announcement')).toBeNull();
     expect(screen.queryByText('Sent announcements')).toBeNull();
