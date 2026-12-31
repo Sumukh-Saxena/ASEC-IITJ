@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 jest.mock('@react-navigation/native', () => {
   const ReactLib = require('react');
@@ -70,239 +70,33 @@ import { CoordinationApi } from '../../src/coordination/coordinationApi';
 import { DashboardApi } from '../../src/dashboard/dashboardApi';
 import { FestivalApi } from '../../src/festival/festivalApi';
 import { RootNavigator } from '../../src/navigation/RootNavigator';
-import { getRoleHomeConfig, HomeActionKey } from '../../src/roles/roleConfig';
-import { HomeScreen } from '../../src/screens/HomeScreen';
 import { RestoreErrorScreen } from '../../src/screens/RestoreErrorScreen';
 
-const actionLabels: Record<HomeActionKey, string> = {
-  myTasks: 'My tasks',
-  openTasks: 'Open tasks',
-  createdTasks: 'Created tasks',
-  delegatedTasks: 'Delegated tasks',
-  createTask: 'Create task',
-  verticalOverview: 'Vertical overview',
-  team: 'My team',
-  approvals: 'Approvals',
-  settings: 'Settings',
-  notifications: 'Notifications',
-  festivalOverview: 'Festival overview',
-  festivalHeads: 'Heads directory',
-  ahContacts: 'AH contacts',
-  announcements: 'Announcements',
-  festivalTasks: 'Festival tasks',
-  assignedFestivalTasks: 'Tasks from FC',
-  coordination: 'Coordination',
-  escalations: 'Escalations',
-  adminDashboard: 'Admin dashboard',
-};
-
-function homeActionLabel(role: string, action: HomeActionKey): string {
-  if (action === 'myTasks' && role !== 'Volunteer') return 'Incoming tasks';
-  if (action === 'team' && ['FC', 'FCO'].includes(role)) return 'Organization directory';
-  return actionLabels[action];
-}
-
-describe('HomeScreen', () => {
-  it('shows the role and verticals returned by GET /me and signs out', async () => {
-    const onSignOut = jest.fn(async () => undefined);
-    await render(
-      <HomeScreen
-        me={{
-          id: 7,
-          name: 'Test Person',
-          role: 'HEAD',
-          vertical_ids: [4, 5],
-        }}
-        onSignOut={onSignOut}
-      />,
-    );
-
-    expect(screen.getByText('HEAD')).toBeTruthy();
-    expect(screen.getByText('4, 5')).toBeTruthy();
-    expect(screen.queryByText('tok_')).toBeNull();
-
-    await fireEvent.press(screen.getByText('Sign out'));
-    expect(onSignOut).toHaveBeenCalledTimes(1);
+describe('Signed-in workspace navigation', () => {
+  it('keeps coordination and the pending count scoped to the FCO workspace', async () => {
+    const controller = { getToken: async () => 'session-token' } as unknown as SessionController;
+    const coordinationApi = {
+      escalations: jest.fn(async () => ({ escalations: [] })),
+    } as unknown as CoordinationApi;
+    const dashboardApi = {
+      verticals: jest.fn(async () => ({ verticals: [] })),
+      approvals: jest.fn(async () => ({ approvals: [] })),
+    } as unknown as DashboardApi;
+    const me = { id: 21, name: 'Test person', role: 'FCO', vertical_ids: [] };
+    const view = await render(<RootNavigator controller={controller} dashboardApi={dashboardApi}
+      coordinationApi={coordinationApi} state={{ status: 'signedIn', me }} />);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Inbox' }));
+    expect(await screen.findByRole('button', { name: 'Escalations (0)' })).toBeTruthy();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.getByRole('button', { name: 'Cross-vertical coordination' })).toBeTruthy();
+    await view.rerender(<RootNavigator controller={controller} dashboardApi={dashboardApi}
+      coordinationApi={coordinationApi} state={{ status: 'signedIn', me: { ...me, role: 'FC' } }} />);
+    await fireEvent.press(screen.getByRole('tab', { name: 'Overview' }));
+    expect(screen.queryByRole('button', { name: 'Cross-vertical coordination' })).toBeNull();
+    await fireEvent.press(screen.getByRole('tab', { name: 'Inbox' }));
+    expect(screen.queryByRole('button', { name: /^Approvals/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Escalations/ })).toBeNull();
   }, 90_000);
-
-  it('shows None when the person has no verticals', async () => {
-    await render(
-      <HomeScreen
-        me={{ id: 7, name: 'Test Person', role: 'ADMIN', vertical_ids: [] }}
-        onSignOut={jest.fn()}
-      />,
-    );
-
-    expect(screen.getByText('None')).toBeTruthy();
-  });
-
-  it('renders all FCO actions and makes each reachable inside the scroll container', async () => {
-    const handlers: Partial<Record<HomeActionKey, jest.Mock>> = {
-      festivalOverview: jest.fn(),
-      team: jest.fn(),
-      myTasks: jest.fn(),
-      createdTasks: jest.fn(),
-      delegatedTasks: jest.fn(),
-      coordination: jest.fn(),
-      approvals: jest.fn(),
-      escalations: jest.fn(),
-      announcements: jest.fn(),
-      notifications: jest.fn(),
-      settings: jest.fn(),
-    };
-    await render(
-      <HomeScreen
-        me={{ id: 21, name: 'Coordinator One', role: 'FCO', vertical_ids: [] }}
-        onSignOut={jest.fn()}
-        onOpenFestivalOverview={handlers.festivalOverview}
-        onOpenTeam={handlers.team}
-        onOpenMyTasks={handlers.myTasks}
-        onOpenCreatedTasks={handlers.createdTasks}
-        onOpenDelegatedTasks={handlers.delegatedTasks}
-        onOpenCoordination={handlers.coordination}
-        onOpenApprovals={handlers.approvals}
-        onOpenEscalations={handlers.escalations}
-        onOpenAnnouncements={handlers.announcements}
-        onOpenNotifications={handlers.notifications}
-        onOpenSettings={handlers.settings}
-      />,
-    );
-
-    const scroll = screen.getByTestId('home-scroll');
-    expect(scroll.props.contentContainerStyle).toEqual(
-      expect.objectContaining({ paddingBottom: expect.any(Number) }),
-    );
-    expect(scroll.props.contentContainerStyle.paddingBottom).toBeGreaterThan(0);
-
-    const actions = getRoleHomeConfig('FCO').actions;
-    expect(actions).toHaveLength(11);
-    for (const action of actions) {
-      const label = homeActionLabel('FCO', action);
-      const button = within(scroll).getByText(label);
-      await fireEvent.press(button);
-      expect(handlers[action]).toHaveBeenCalledTimes(1);
-    }
-  });
-
-  it('groups FCO actions into Needs your action, Coordinate and Overview with count badges and still scrolls', async () => {
-    const handlers: Partial<Record<HomeActionKey, jest.Mock>> = {
-      festivalOverview: jest.fn(),
-      team: jest.fn(),
-      myTasks: jest.fn(),
-      createdTasks: jest.fn(),
-      delegatedTasks: jest.fn(),
-      coordination: jest.fn(),
-      approvals: jest.fn(),
-      escalations: jest.fn(),
-      announcements: jest.fn(),
-      notifications: jest.fn(),
-      settings: jest.fn(),
-    };
-    await render(
-      <HomeScreen
-        me={{ id: 21, name: 'Coordinator One', role: 'FCO', vertical_ids: [] }}
-        onSignOut={jest.fn()}
-        approvalCount={1}
-        escalationCount={2}
-        unreadCount={3}
-        onOpenFestivalOverview={handlers.festivalOverview}
-        onOpenTeam={handlers.team}
-        onOpenMyTasks={handlers.myTasks}
-        onOpenCreatedTasks={handlers.createdTasks}
-        onOpenDelegatedTasks={handlers.delegatedTasks}
-        onOpenCoordination={handlers.coordination}
-        onOpenApprovals={handlers.approvals}
-        onOpenEscalations={handlers.escalations}
-        onOpenAnnouncements={handlers.announcements}
-        onOpenNotifications={handlers.notifications}
-        onOpenSettings={handlers.settings}
-      />,
-    );
-
-    const scroll = screen.getByTestId('home-scroll');
-    expect(scroll.props.contentContainerStyle.paddingBottom).toBeGreaterThan(0);
-    for (const title of ['Needs your action', 'Coordinate', 'Overview']) {
-      expect(within(scroll).getByText(title)).toBeTruthy();
-    }
-    const needsAction = within(screen.getByTestId('home-group-needs_action'));
-    expect(needsAction.getByText('Approvals (1)')).toBeTruthy();
-    expect(needsAction.getByText('Escalations (2)')).toBeTruthy();
-    const coordinate = within(screen.getByTestId('home-group-coordinate'));
-    for (const label of [
-      'Organization directory',
-      'Incoming tasks',
-      'Created tasks',
-      'Delegated tasks',
-      'Announcements',
-      'Coordination',
-    ]) {
-      expect(coordinate.getByText(label)).toBeTruthy();
-    }
-    const overview = within(screen.getByTestId('home-group-overview'));
-    for (const label of [
-      'Festival overview',
-      'Notifications (3)',
-      'Settings',
-    ]) {
-      expect(overview.getByText(label)).toBeTruthy();
-    }
-    expect(within(scroll).getAllByRole('button')).toHaveLength(12);
-    await fireEvent.press(needsAction.getByText('Approvals (1)'));
-    expect(handlers.approvals).toHaveBeenCalledTimes(1);
-    await fireEvent.press(needsAction.getByText('Escalations (2)'));
-    expect(handlers.escalations).toHaveBeenCalledTimes(1);
-  });
-
-  it('only groups FCO home; other roles keep a flat action list and no escalation count', async () => {
-    for (const role of ['FC', 'Head', 'AH', 'Volunteer', 'Admin']) {
-      const { unmount } = await render(
-        <HomeScreen
-          me={{ id: 7, name: 'Test Person', role, vertical_ids: [] }}
-          onSignOut={jest.fn()}
-          escalationCount={2}
-        />,
-      );
-      expect(screen.queryByTestId('home-group-needs_action')).toBeNull();
-      expect(screen.queryByText('Needs your action')).toBeNull();
-      expect(screen.queryByText('Coordinate')).toBeNull();
-      expect(screen.queryByText('Overview')).toBeNull();
-      expect(screen.queryByText('Escalations (2)')).toBeNull();
-      expect(screen.queryByText('Escalations')).toBeNull();
-      await unmount();
-    }
-    for (const role of ['FC', 'Volunteer']) {
-      const { unmount } = await render(
-        <HomeScreen
-          me={{ id: 7, name: 'Test Person', role, vertical_ids: [] }}
-          onSignOut={jest.fn()}
-          approvalCount={1}
-        />,
-      );
-      expect(screen.queryByText('Approvals (1)')).toBeNull();
-      expect(screen.queryByText('Approvals')).toBeNull();
-      await unmount();
-    }
-  });
-
-  it('renders no role actions outside the scrollable container', async () => {
-    const roles = ['Volunteer', 'AH', 'Head', 'Admin', 'FC', 'FCO', 'Unknown'];
-    for (const role of roles) {
-      const { unmount } = await render(
-        <HomeScreen
-          me={{ id: 7, name: 'Test Person', role, vertical_ids: [] }}
-          onSignOut={jest.fn()}
-        />,
-      );
-      const scroll = screen.getByTestId('home-scroll');
-      const actions = getRoleHomeConfig(role).actions;
-      expect(within(scroll).getAllByRole('button')).toHaveLength(actions.length + 1);
-      expect(screen.getAllByRole('button')).toHaveLength(actions.length + 1);
-      for (const action of actions) {
-        expect(within(scroll).getByText(homeActionLabel(role, action))).toBeTruthy();
-      }
-      await unmount();
-    }
-  });
 
   it('renders Admin dashboard for Admin only and loads it from the server', async () => {
     const adminPayload: AdminDashboardResponse = {

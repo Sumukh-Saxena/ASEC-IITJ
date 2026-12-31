@@ -20,17 +20,6 @@
  * 422 body. Observed: a 422 carries `code: "INVALID_REQUEST"` in this shape.
  */
 
-/** Fixed backend error-code table (OpenAPI types `code` only as a string). */
-export type ErrorCode =
-  | 'UNAUTHENTICATED'
-  | 'FORBIDDEN'
-  | 'NOT_FOUND'
-  | 'CONFLICT'
-  | 'INVALID_REQUEST'
-  | 'IDEMPOTENCY_KEY_REUSED'
-  | 'RATE_LIMITED'
-  | 'INTERNAL_ERROR';
-
 /**
  * `#/components/schemas/ErrorResponse` - the body of every API failure.
  * The default 422 validation model in the exported file is intentionally not
@@ -138,18 +127,6 @@ export interface HealthResponse {
 }
 
 /**
- * `POST /push-endpoints` (operation `register_push_endpoint_push_endpoints_post`)
- * request body, `#/components/schemas/PushEndpointBody`.
- *
- * The backend accepts the token and never echoes it; `provider` is the fixed
- * constant `FCM`. Unknown fields are rejected, so only these two are sent.
- */
-export interface PushEndpointRequest {
-  provider: 'FCM';
-  token: string;
-}
-
-/**
  * `POST /push-endpoints` 201 and `DELETE /push-endpoints/{endpoint_id}` 200
  * response body, from `backend/api/serializers.py::push_endpoint_payload`.
  *
@@ -161,12 +138,6 @@ export interface PushEndpointResponse {
   endpoint_id: number;
   active: boolean;
 }
-
-/** Status codes used by the two endpoints in this module. */
-export const PUSH_STATUS = {
-  registered: 201,
-  deactivated: 200,
-} as const;
 
 /** The variant-aware path for `DELETE /push-endpoints/{endpoint_id}`. */
 export function pushEndpointPath(endpointId: number): string {
@@ -1052,10 +1023,6 @@ export function taskReassignPath(taskId: number): string {
  * is no longer valid" and must clear it. The sign-in routes and `/healthz`
  * do not accept session tokens.
  */
-export interface GoogleSignInRequest {
-  id_token: string;
-}
-
 export const ENDPOINTS = {
   googleSignIn: {
     method: 'POST',

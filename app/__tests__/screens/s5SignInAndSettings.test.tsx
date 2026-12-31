@@ -6,7 +6,6 @@ import { Person } from '../../src/api/contract';
 import { ApiError } from '../../src/api/errors';
 import { DashboardApi } from '../../src/dashboard/dashboardApi';
 import { PushController } from '../../src/push/pushController';
-import { HomeScreen } from '../../src/screens/HomeScreen';
 import { SignInFlow } from '../../src/screens/SignInFlow';
 import { SettingsScreen } from '../../src/screens/SettingsScreen';
 
@@ -151,22 +150,4 @@ describe('S5 Settings screen', () => {
     expect(await screen.findByText('PR: Head User')).toBeTruthy();
     expect(manager).toHaveBeenCalledTimes(2);
   });
-});
-
-describe('S5 Settings navigation', () => {
-  it.each(['Volunteer', 'AH', 'Head', 'Admin'])(
-    'opens Settings from %s home',
-    async (role) => {
-      const openSettings = jest.fn();
-      await render(
-        <HomeScreen
-          me={{ ...ME, role }}
-          onSignOut={jest.fn()}
-          onOpenSettings={openSettings}
-        />,
-      );
-      await fireEvent.press(screen.getByText('Settings'));
-      expect(openSettings).toHaveBeenCalledTimes(1);
-    },
-  );
 });

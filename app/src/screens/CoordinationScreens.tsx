@@ -42,8 +42,6 @@ function errorText(error: unknown, fallback: string): string {
 export { formatElapsed };
 
 /** Elapsed seconds since an ISO timestamp; never negative or invented. */
-export const escalationAgeSeconds = ageSecondsFromIso;
-
 /**
  * Present stale pending requests first, then the longest-waiting. Staleness is
  * decided by the backend; this only chooses display order.

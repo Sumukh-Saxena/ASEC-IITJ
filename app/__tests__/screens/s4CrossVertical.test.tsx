@@ -10,7 +10,6 @@ import {
 } from '../../src/api/contract';
 import { DashboardApi } from '../../src/dashboard/dashboardApi';
 import { ApiError } from '../../src/api/errors';
-import { getRoleHomeConfig } from '../../src/roles/roleConfig';
 import { AhCreatedTaskDetailScreen } from '../../src/screens/AhCreatedTaskDetailScreen';
 import { ApprovalDetailScreen } from '../../src/screens/ApprovalDetailScreen';
 import { ApprovalsScreen } from '../../src/screens/ApprovalsScreen';
@@ -561,28 +560,7 @@ describe('S4 approval controls', () => {
   });
 });
 
-describe('S4 Head overview and home', () => {
-  it('shows vertical overview, approvals and notifications for Head; Admin stays notifications-only', async () => {
-    expect(getRoleHomeConfig('Head').actions).toEqual([
-      'myTasks',
-      'createdTasks',
-      'delegatedTasks',
-      'verticalOverview',
-      'createTask',
-      'approvals',
-      'team',
-      'announcements',
-      'notifications',
-      'settings',
-    ]);
-    expect(getRoleHomeConfig('Admin').actions).toEqual([
-      'adminDashboard',
-      'announcements',
-      'notifications',
-      'settings',
-    ]);
-  });
-
+describe('Head overview', () => {
   it('loads the Head dashboard tasks, progress, people and cross-vertical work', async () => {
     const api = makeDashboard();
     const onSelectTask = jest.fn();

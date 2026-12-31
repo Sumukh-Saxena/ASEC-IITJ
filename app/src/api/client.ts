@@ -1,9 +1,6 @@
-import {
-  ENDPOINTS,
-  Endpoint,
-  IDEMPOTENCY_HEADER,
-} from './contract';
+import { Endpoint, IDEMPOTENCY_HEADER } from './contract';
 import { ApiError, ApiErrorKind } from './errors';
+import { isRecord } from './validators';
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -59,10 +56,6 @@ function isRetryable(error: ApiError): boolean {
     error.kind === 'timeout' ||
     error.kind === 'server'
   );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Read only the server code; the message and raw body are discarded. */
@@ -265,12 +258,3 @@ export function newIdempotencyKey(): string {
     '',
   );
 }
-
-/** Convenience for callers that need the five session endpoints together. */
-export const SESSION_ENDPOINTS = {
-  googleSignIn: ENDPOINTS.googleSignIn,
-  devLogin: ENDPOINTS.devLogin,
-  logout: ENDPOINTS.logout,
-  me: ENDPOINTS.me,
-  healthz: ENDPOINTS.healthz,
-} as const;

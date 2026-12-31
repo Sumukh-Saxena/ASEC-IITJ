@@ -7,10 +7,7 @@ import {
   SessionResponse,
 } from '../api/contract';
 import { ApiError } from '../api/errors';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from '../api/validators';
 
 function isSessionResponse(value: unknown): value is SessionResponse {
   if (!isRecord(value) || typeof value.token !== 'string') {

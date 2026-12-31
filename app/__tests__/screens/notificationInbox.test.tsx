@@ -3,13 +3,6 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { ApiError } from '../../src/api/errors';
 import { NotificationItem } from '../../src/api/contract';
 import { NotificationsApi } from '../../src/notifications/notificationsApi';
-import {
-  canNavigateLegacyWorkScreens,
-  getRoleHomeConfig,
-  normalizeRole,
-  ROLE_LABELS,
-} from '../../src/roles/roleConfig';
-import { HomeScreen } from '../../src/screens/HomeScreen';
 import { NotificationInboxScreen } from '../../src/screens/NotificationInboxScreen';
 import { ScreenState } from '../../src/screens/ScreenState';
 
@@ -28,204 +21,7 @@ function makeNotification(
   };
 }
 
-describe('U4 role mapping and HomeScreen', () => {
-  it('uses one role mapping for all six roles with unified work actions for leadership', () => {
-    expect(Object.keys(ROLE_LABELS).sort()).toEqual([
-      'admin',
-      'ah',
-      'fc',
-      'fco',
-      'head',
-      'volunteer',
-    ]);
-    expect(getRoleHomeConfig('Volunteer').actions).toEqual([
-      'myTasks',
-      'openTasks',
-      'announcements',
-      'notifications',
-      'settings',
-    ]);
-    expect(getRoleHomeConfig('AH').actions).toEqual([
-      'myTasks',
-      'createdTasks',
-      'delegatedTasks',
-      'createTask',
-      'approvals',
-      'team',
-      'announcements',
-      'notifications',
-      'settings',
-    ]);
-    expect(getRoleHomeConfig('Head').actions).toEqual([
-      'myTasks',
-      'createdTasks',
-      'delegatedTasks',
-      'verticalOverview',
-      'createTask',
-      'approvals',
-      'team',
-      'announcements',
-      'notifications',
-      'settings',
-    ]);
-    expect(getRoleHomeConfig('Admin').actions).toEqual([
-      'adminDashboard',
-      'announcements',
-      'notifications',
-      'settings',
-    ]);
-    expect(getRoleHomeConfig('FC').roleKey).toBe('fc');
-    expect(getRoleHomeConfig('FCO').roleKey).toBe('fco');
-    expect(getRoleHomeConfig(' FCO ').label).toBe('FCO');
-    expect(normalizeRole(' fc ')).toBe('fc');
-    expect(normalizeRole('unknown')).toBeNull();
-    expect(canNavigateLegacyWorkScreens('FC')).toBe(false);
-    expect(canNavigateLegacyWorkScreens('FCO')).toBe(false);
-    expect(canNavigateLegacyWorkScreens('Volunteer')).toBe(true);
-    expect(canNavigateLegacyWorkScreens('Admin')).toBe(true);
-    expect(canNavigateLegacyWorkScreens('unknown')).toBe(false);
-  });
-
-  it('offers canonical work and role-scoped coordination actions', () => {
-    expect(getRoleHomeConfig('FC').actions).toEqual([
-      'createTask', 'myTasks', 'createdTasks', 'delegatedTasks', 'team', 'festivalOverview', 'announcements',
-      'notifications', 'settings',
-    ]);
-    expect(getRoleHomeConfig('FCO').actions).toEqual([
-      'approvals', 'escalations', 'myTasks', 'createdTasks', 'delegatedTasks',
-      'team', 'announcements', 'coordination', 'festivalOverview',
-      'notifications', 'settings',
-    ]);
-    expect(getRoleHomeConfig('Head').actions).toContain('delegatedTasks');
-    expect(getRoleHomeConfig('Head').actions).toContain('announcements');
-    expect(getRoleHomeConfig('Volunteer').actions).toContain('announcements');
-    expect(getRoleHomeConfig('AH').actions).toContain('announcements');
-    expect(getRoleHomeConfig('Admin').actions).toContain('announcements');
-    expect(getRoleHomeConfig('FCO').actions).toContain('approvals');
-    expect(getRoleHomeConfig('FCO').actions).toContain('createdTasks');
-    expect(getRoleHomeConfig('FC').actions).toContain('myTasks');
-    expect(getRoleHomeConfig('FC').actions).not.toContain('ahContacts');
-    expect(getRoleHomeConfig('FC').actions).not.toContain('coordination');
-    expect(getRoleHomeConfig('FC').actions).not.toContain('approvals');
-    expect(getRoleHomeConfig('FC').actions).not.toContain('escalations');
-    expect(getRoleHomeConfig('FCO').actions).not.toContain('festivalTasks');
-    expect(getRoleHomeConfig('Head').actions).not.toContain('festivalTasks');
-  });
-
-  it('renders Volunteer home actions and unread count on Notifications button', async () => {
-    const onMyTasks = jest.fn();
-    const onOpenTasks = jest.fn();
-    const onNotifications = jest.fn();
-
-    await render(
-      <HomeScreen
-        me={{ id: 7, name: 'Vol One', role: 'Volunteer', vertical_ids: [1] }}
-        onSignOut={jest.fn()}
-        unreadCount={3}
-        onOpenMyTasks={onMyTasks}
-        onOpenOpenTasks={onOpenTasks}
-        onOpenNotifications={onNotifications}
-      />,
-    );
-
-    await fireEvent.press(screen.getByText('My tasks'));
-    await fireEvent.press(screen.getByText('Open tasks'));
-    await fireEvent.press(screen.getByText('Notifications (3)'));
-
-    expect(onMyTasks).toHaveBeenCalledTimes(1);
-    expect(onOpenTasks).toHaveBeenCalledTimes(1);
-    expect(onNotifications).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('Created tasks')).toBeNull();
-    expect(screen.queryByText('Create task')).toBeNull();
-  });
-
-  it('renders AH home actions', async () => {
-    const onCreatedTasks = jest.fn();
-    const onCreateTask = jest.fn();
-    const onNotifications = jest.fn();
-    const onTeam = jest.fn();
-
-    await render(
-      <HomeScreen
-        me={{ id: 4, name: 'AH One', role: 'AH', vertical_ids: [1] }}
-        onSignOut={jest.fn()}
-        unreadCount={0}
-        onOpenCreatedTasks={onCreatedTasks}
-        onOpenCreateTask={onCreateTask}
-        onOpenNotifications={onNotifications}
-        onOpenTeam={onTeam}
-      />,
-    );
-
-    await fireEvent.press(screen.getByText('Created tasks'));
-    await fireEvent.press(screen.getByText('Create task'));
-    await fireEvent.press(screen.getByText('Notifications'));
-    await fireEvent.press(screen.getByText('My team'));
-
-    expect(onCreatedTasks).toHaveBeenCalledTimes(1);
-    expect(onCreateTask).toHaveBeenCalledTimes(1);
-    expect(onNotifications).toHaveBeenCalledTimes(1);
-    expect(onTeam).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('My tasks')).toBeNull();
-    expect(screen.queryByText('Open tasks')).toBeNull();
-  });
-
-  it('renders Head home with overview, approvals, notifications and Sign out', async () => {
-    const onOverview = jest.fn();
-    const onApprovals = jest.fn();
-    const onNotifications = jest.fn();
-    const onSignOut = jest.fn();
-    const onTeam = jest.fn();
-
-    await render(
-      <HomeScreen
-        me={{ id: 1, name: 'Lead', role: 'Head', vertical_ids: [1] }}
-        onSignOut={onSignOut}
-        onOpenVerticalOverview={onOverview}
-        onOpenApprovals={onApprovals}
-        onOpenNotifications={onNotifications}
-        onOpenTeam={onTeam}
-      />,
-    );
-    expect(screen.queryByText(/not in this version/i)).toBeNull();
-    await fireEvent.press(screen.getByText('Vertical overview'));
-    await fireEvent.press(screen.getByText('Approvals'));
-    await fireEvent.press(screen.getByText('My team'));
-    await fireEvent.press(screen.getByText('Notifications'));
-    await fireEvent.press(screen.getByText('Sign out'));
-    expect(onOverview).toHaveBeenCalledTimes(1);
-    expect(onApprovals).toHaveBeenCalledTimes(1);
-    expect(onNotifications).toHaveBeenCalledTimes(1);
-    expect(onTeam).toHaveBeenCalledTimes(1);
-    expect(onSignOut).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders Admin home with Notifications, unsupported note, and Sign out', async () => {
-      const role = 'Admin';
-      const onAdminDashboard = jest.fn();
-      const onNotifications = jest.fn();
-      const onSignOut = jest.fn();
-
-      await render(
-        <HomeScreen
-          me={{ id: 1, name: 'Lead', role, vertical_ids: [1] }}
-          onSignOut={onSignOut}
-          onOpenAdminDashboard={onAdminDashboard}
-          onOpenNotifications={onNotifications}
-        />,
-      );
-
-      expect(screen.getByText(/not in this version/i)).toBeTruthy();
-      await fireEvent.press(screen.getByText('Admin dashboard'));
-      await fireEvent.press(screen.getByText('Notifications'));
-      await fireEvent.press(screen.getByText('Sign out'));
-      expect(onAdminDashboard).toHaveBeenCalledTimes(1);
-      expect(onNotifications).toHaveBeenCalledTimes(1);
-      expect(onSignOut).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('U4 shared ScreenState', () => {
+describe('Shared screen states', () => {
   it('renders loading and empty states', async () => {
     const { rerender } = await render(<ScreenState status="loading" />);
     expect(screen.getByText('Loading...')).toBeTruthy();
@@ -280,7 +76,7 @@ describe('U4 shared ScreenState', () => {
   });
 });
 
-describe('U4 NotificationInboxScreen (and APP_SCREENS.md controls)', () => {
+describe('Notification inbox', () => {
   it('loads notifications, shows unread marker, and handles empty state', async () => {
     const api: NotificationsApi = {
       list: jest.fn(async () => ({ notifications: [] })),

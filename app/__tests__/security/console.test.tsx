@@ -13,7 +13,8 @@ import { MeResponse, SessionResponse } from '../../src/api/contract';
 import { MemorySecureStorage } from '../../src/session/memorySecureStorage';
 import { SessionStore } from '../../src/session/sessionStore';
 import { SignInFlow } from '../../src/screens/SignInFlow';
-import { HomeScreen } from '../../src/screens/HomeScreen';
+import { SettingsScreen } from '../../src/screens/SettingsScreen';
+import type { DashboardApi } from '../../src/dashboard/dashboardApi';
 import { RestoreErrorScreen } from '../../src/screens/RestoreErrorScreen';
 import {
   PushApi,
@@ -47,6 +48,10 @@ function makeApi(): SessionApi {
   };
 }
 
+const dashboard = {
+  manager: jest.fn(async () => ({ managers: [] })),
+} as unknown as DashboardApi;
+
 function Harness({ controller }: { controller: SessionController }) {
   const state = React.useSyncExternalStore(
     controller.subscribe,
@@ -55,7 +60,7 @@ function Harness({ controller }: { controller: SessionController }) {
   );
 
   if (state.status === 'signedIn') {
-    return <HomeScreen me={state.me} onSignOut={controller.signOut} />;
+    return <SettingsScreen me={state.me} api={dashboard} getToken={controller.getToken} onSignOut={controller.signOut} />;
   }
   if (state.status === 'restoreError') {
     return (
