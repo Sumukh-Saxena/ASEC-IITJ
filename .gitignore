@@ -21,7 +21,6 @@ firebase-service-account.json
 firebase-adminsdk-*.json
 __pycache__/
 .pytest_cache/
-.pytest-chunk-failures
 .ruff_cache/
 .mypy_cache/
 *.egg-info/

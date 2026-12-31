@@ -211,3 +211,12 @@ def test_ci_runs_app_checks_and_secret_scan_without_publishing_findings() -> Non
     assert "GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false" in workflow
     assert "redact" in workflow.lower()
 
+
+def test_ci_uses_the_isolated_android_profile_and_runs_both_browser_projects() -> None:
+    workflow = _read(".github/workflows/ci.yml")
+    assert "backend test-setup --root" in workflow
+    assert "ASEC_ANDROID_CONFIG=" in workflow
+    assert "assembleSyntheticDebug" in workflow
+    assert "playwright install --with-deps chromium webkit" in workflow
+    assert re.search(r"(?m)^\s*- working-directory: app/web\s*\n\s+run: npm test$", workflow)
+

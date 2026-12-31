@@ -6,14 +6,14 @@ Follow the [owner guide](OWNER_GUIDE.md) for the operational wrapper. Select the
 
 ## Foreground PowerShell services
 
-Choose the edition in both terminals.
+Use the same Testing or Production profile in both terminals. This example uses Testing.
 
 ### API
 
 ```powershell
 Set-Location D:\ASEC
 $python = 'D:\ASEC\.venv\Scripts\python.exe'
-$profile = 'D:\ASEC-Local\deployments\my-fest-2027\deployment.toml'
+$profile = 'D:\ASEC-Local\deployments\testing\deployment.toml'
 & $python -m backend --profile $profile doctor
 & $python -m backend --profile $profile db-status
 & $python -m backend --profile $profile serve-api
@@ -24,7 +24,7 @@ $profile = 'D:\ASEC-Local\deployments\my-fest-2027\deployment.toml'
 ```powershell
 Set-Location D:\ASEC
 $python = 'D:\ASEC\.venv\Scripts\python.exe'
-$profile = 'D:\ASEC-Local\deployments\my-fest-2027\deployment.toml'
+$profile = 'D:\ASEC-Local\deployments\testing\deployment.toml'
 & $python -m backend --profile $profile deliver
 ```
 
@@ -36,7 +36,7 @@ Run from an elevated PowerShell as the host operator. Replace the account with t
 
 ```powershell
 Set-Location D:\ASEC
-$profile = 'D:\ASEC-Local\deployments\my-fest-2027\deployment.toml'
+$profile = 'D:\ASEC-Local\deployments\testing\deployment.toml'
 $serviceAccount = Read-Host 'Enter the dedicated Windows service account'
 .\deploy\windows\Register-AsecTasks.ps1 -ServiceAccount $serviceAccount -InstallDirectory 'D:\ASEC' -Profile $profile
 

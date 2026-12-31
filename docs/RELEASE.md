@@ -20,7 +20,7 @@ The wrapper’s Gradle build compares the SHA-256 fingerprint against the existi
 
 If the signing key is lost, users must uninstall and reinstall to move to an APK signed with a replacement. For an installation without an existing key, `keytool -genkeypair` prompts for passwords because none are passed on the command line. ASEC already has a signing identity. This release keeps it.
 
-Set the release version in `app/android/release-version.properties` and match the version name in `app/package.json` and the root package version in `app/package-lock.json` so Settings shows the installed version. The cross-platform release uses code 5 and version name `1.2.0` to upgrade the festival workspace release with the same package and signing identity. See [festival appearance](FESTIVAL_APPEARANCE.md) to configure the default before building.
+Set the Android version name and code in [`app/android/release-version.properties`](../app/android/release-version.properties). Match the version name in `app/package.json` and the two root-package version entries in `app/package-lock.json` so Settings shows the installed version. For distribution, increment the code above the highest distributed APK and keep the package and signing identity. See [festival appearance](FESTIVAL_APPEARANCE.md) to configure the default before building.
 
 ## Independent verification
 

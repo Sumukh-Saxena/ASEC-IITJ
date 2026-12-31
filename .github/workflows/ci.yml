@@ -43,6 +43,14 @@ jobs:
         run: npm test -- --runInBand
       - working-directory: app
         run: npm run test:integration
+      - working-directory: app/web
+        run: npm ci --legacy-peer-deps
+      - working-directory: app/web
+        run: npx playwright install --with-deps chromium webkit
+      - working-directory: app/web
+        run: npm run build
+      - working-directory: app/web
+        run: npm test
       - name: Android debug build with compatible SDK
         working-directory: app/android
         shell: bash
@@ -51,7 +59,11 @@ jobs:
           if [[ -n "$sdk" && -d "$sdk/platforms/android-37" && -d "$sdk/ndk/27.1.12297006" \
             && -d "$sdk/build-tools/37.0.0" ]] \
             && command -v java >/dev/null; then
-            bash ./gradlew assembleDebug
+            profile_root="$RUNNER_TEMP/asec-android-testing"
+            (cd ../.. && python -m backend test-setup --root "$profile_root")
+            (cd ../.. && python -m backend --profile "$profile_root/deployment.toml" \
+              android-config --to "$profile_root/android.json")
+            ASEC_ANDROID_CONFIG="$profile_root/android.json" bash ./gradlew assembleSyntheticDebug
           else
             echo '::notice::Android debug build requires Android SDK/build-tools 37, NDK 27.1.12297006, and Java.'
           fi

@@ -47,6 +47,8 @@ Follow the [owner guide](OWNER_GUIDE.md) for the setup sequence. Both operationa
 
 Managed services derive the internal backend variables from these settings. Runtime defaults for SQLite, auth and session lifetime, request limits, idempotency, FCO timing, pagination, notification retries, Discord transport and readiness are defined in [backend/config.py](../backend/config.py). The environment-based workbench commands cover internal tests and engineering utilities. The AI, source polling and proposal configuration are dormant and need no provider keys.
 
+Testing and Production are the operational modes. The database reader recognizes historical staging identities for backup inspection. New profiles use the two modes above. The loopback Android sandbox is an isolated synthetic Testing profile.
+
 ## Browser provider setup
 
 The current public web entry point is [ASEC Web](https://sumukh.tailbd2a58.ts.net/app/). Its path is `/app/` under `backend.public_url`; Testing and Production share the configured origin and run one mode at a time. The browser uses the same backend and SQLite database as Android within the selected mode.
