@@ -73,6 +73,46 @@ import { RootNavigator } from '../../src/navigation/RootNavigator';
 import { RestoreErrorScreen } from '../../src/screens/RestoreErrorScreen';
 
 describe('Signed-in workspace navigation', () => {
+  it.each([
+    { role: 'Volunteer', verticalIds: [1, 3], verticals: '1, 3' },
+    { role: 'AH', verticalIds: [2], verticals: '2' },
+    { role: 'Head', verticalIds: [4], verticals: '4' },
+    { role: 'Admin', verticalIds: [], verticals: 'None' },
+  ])('opens Settings with the signed-in profile for $role', async ({
+    role, verticalIds, verticals,
+  }) => {
+    const dashboardApi = {
+      admin: jest.fn(),
+      manager: jest.fn(async () => ({ managers: [] })),
+      verticals: jest.fn(async () => ({ verticals: [] })),
+    } as unknown as DashboardApi;
+    const signOut = jest.fn(async () => undefined);
+    const controller = {
+      getToken: jest.fn(async () => 'session-token'),
+      signOut,
+    } as unknown as SessionController;
+
+    await render(
+      <RootNavigator
+        controller={controller}
+        dashboardApi={dashboardApi}
+        state={{
+          status: 'signedIn',
+          me: {
+            id: 7, name: 'Test person', role, vertical_ids: verticalIds, phone: '+910000000001',
+          },
+        }}
+      />,
+    );
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByText('Test person')).toBeTruthy();
+    expect(screen.getByText(role)).toBeTruthy();
+    expect(screen.getByText(verticals)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledTimes(1);
+  }, 90_000);
+
   it('keeps coordination and the pending count scoped to the FCO workspace', async () => {
     const controller = { getToken: async () => 'session-token' } as unknown as SessionController;
     const coordinationApi = {
