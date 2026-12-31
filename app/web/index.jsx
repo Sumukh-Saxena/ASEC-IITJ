@@ -16,7 +16,7 @@ import { HttpTeamApi } from '../src/teamApi';
 import { ThemeProvider } from '../src/theme/ThemeProvider';
 import { apiBase, linking } from './platform/links';
 import { BrowserNotificationSettings, createWebPush, InstallGuidance } from './platform/push';
-import { createBrowserSession, readSignInResult, revokeBrowserSession, startBrowserSignIn } from './platform/session';
+import { createBrowserSession, readSignInResult, revokeBrowserSession, signedOutKey, startBrowserSignIn } from './platform/session';
 import './site.css';
 
 const signInMessage = readSignInResult();
@@ -74,7 +74,7 @@ function BrowserApp() {
       if (document.visibilityState === 'visible') online();
     };
     const onAccountChange = (event) => {
-      if (event.key === 'asec.signed-out') location.reload();
+      if (event.key === signedOutKey) location.reload();
     };
     const onNotification = () => setRevision((value) => value + 1);
     window.addEventListener('online', online);

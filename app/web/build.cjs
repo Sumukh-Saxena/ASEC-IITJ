@@ -53,8 +53,7 @@ async function main() {
   const files = Object.keys(metafile.outputs).map((file) => `assets/${path.basename(file)}`);
   const script = files.find((file) => file.endsWith('.js'));
   const css = files.find((file) => file.endsWith('.css'));
-  const iconFiles = ['icon-192.png', 'icon-512.png'];
-  const staticFiles = [...files, ...iconFiles, 'manifest.webmanifest'];
+  const publicFiles = ['icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -70,7 +69,6 @@ async function main() {
 </head>
 <body><div id="root"></div><noscript>ASEC requires JavaScript.</noscript></body>
 </html>`;
-  const publicFiles = [...iconFiles, 'manifest.webmanifest'];
   const versionHash = createHash('sha256').update(html);
   for (const file of ['sw.js', ...publicFiles.map((name) => path.join('public', name))]) {
     versionHash.update(await fs.readFile(path.join(web, file)));
@@ -86,7 +84,7 @@ async function main() {
     ...common, entryPoints: ['sw.js'], outfile: path.join(dist, 'sw-next.js'),
     define: {
       ...common.define, __ASEC_VERSION__: JSON.stringify(version),
-      __ASEC_ASSETS__: JSON.stringify(staticFiles), __ASEC_SHELL__: JSON.stringify(shell),
+      __ASEC_ASSETS__: JSON.stringify([...files, ...publicFiles]), __ASEC_SHELL__: JSON.stringify(shell),
     },
   });
   await fs.writeFile(path.join(dist, 'index-next.html'), html, 'utf8');

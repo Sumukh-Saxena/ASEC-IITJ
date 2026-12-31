@@ -103,6 +103,9 @@ test('installed worker caches shell and reports offline', async ({ page, context
     return (await cache.keys()).map((request) => new URL(request.url).pathname);
   });
   expect(cached.some((value) => value.startsWith('/app/assets/shell-'))).toBe(true);
+  expect(cached).toEqual(expect.arrayContaining([
+    '/app/icon-192.png', '/app/icon-512.png', '/app/manifest.webmanifest',
+  ]));
   expect(cached.every((value) => value.startsWith('/app/'))).toBe(true);
   if (browserName === 'chromium') {
     await page.goto('/app/settings');

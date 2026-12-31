@@ -1,6 +1,6 @@
 import { ApiError } from '../../src/api/errors';
 
-const signedOutKey = 'asec.signed-out';
+export const signedOutKey = 'asec.signed-out';
 const signInStartedKey = 'asec.sign-in-started';
 let returningFromSignIn = false;
 

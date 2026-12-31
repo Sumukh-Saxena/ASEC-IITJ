@@ -1205,20 +1205,6 @@ def _process_raw_text(raw: str) -> tuple[str, str, int]:
     return masked, full_sha, 0
 
 
-def _process_raw_response(response: object) -> tuple[str, str, int]:
-    """C2/DC-20 retention: adapter output masked, hashed, and bounded.
-
-    1. Get the raw evidence text (canonical JSON or degraded repr).
-    2. Mask PII via mask_pii.
-    3. Compute response_sha256 over the FULL masked text BEFORE truncation.
-    4. If the UTF-8 byte length exceeds MAX_RAW_RESPONSE_BYTES (65536),
-       truncate on a character boundary and set raw_response_truncated = 1,
-       otherwise 0.
-    Returns (stored_text, full_response_sha256, raw_response_truncated).
-    """
-    return _process_raw_text(_raw_response_text(response))
-
-
 def _combined_raw_response_text(responses: Sequence[object]) -> str:
     """Evidence text for every part's adapter output (FR-BKT-11).
 
@@ -1244,12 +1230,6 @@ def _combined_raw_response_text(responses: Sequence[object]) -> str:
 def _process_raw_responses(responses: Sequence[object]) -> tuple[str, str, int]:
     """C2/DC-20 retention across every executed request part."""
     return _process_raw_text(_combined_raw_response_text(responses))
-
-
-def _stored_raw_response(response: object) -> str:
-    """The exact ``raw_response`` artifact text: masked and bounded (C2/DC-20)."""
-    stored_text, _sha, _truncated = _process_raw_response(response)
-    return stored_text
 
 
 # =========================================================================

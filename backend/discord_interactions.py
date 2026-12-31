@@ -42,13 +42,12 @@ def verify_discord_signature(
 
 
 def _ephemeral_reply(content: str) -> dict[str, Any]:
-    text = content
-    if len(text) > DISCORD_MESSAGE_LIMIT:
-        text = text[: DISCORD_MESSAGE_LIMIT - 3] + "..."
+    if len(content) > DISCORD_MESSAGE_LIMIT:
+        content = content[: DISCORD_MESSAGE_LIMIT - 3] + "..."
     return {
         "type": 4,
         "data": {
-            "content": text,
+            "content": content,
             "flags": EPHEMERAL_FLAG,
         },
     }
@@ -136,7 +135,7 @@ def _dispatch_command(
         return _ephemeral_reply("Could not identify your Discord account.")
 
     caller = connection.execute(
-        "SELECT id, name, role, active FROM person WHERE discord_user_id = ?",
+        "SELECT id, role, active FROM person WHERE discord_user_id = ?",
         (discord_id,),
     ).fetchone()
     if caller is None or int(caller["active"]) != 1:

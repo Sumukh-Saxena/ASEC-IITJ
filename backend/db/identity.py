@@ -23,6 +23,8 @@ from typing import Protocol
 
 from backend.db.connection import transaction
 
+# Read historical staging identities so old backups can be identified. New profiles and
+# identity writes accept only Testing and Production.
 IDENTITY_ENVIRONMENTS = ("production", "staging", "testing")
 IDENTITY_PROVENANCE = ("real", "synthetic")
 
@@ -90,14 +92,6 @@ def read_identity(connection: sqlite3.Connection) -> DeploymentIdentity | None:
         or identity.instance_id.strip() == ""
     ):
         raise IdentityError("DATABASE_IDENTITY_INVALID")
-    return identity
-
-
-def require_identity(connection: sqlite3.Connection) -> DeploymentIdentity:
-    """Read the identity or refuse when it was never initialized."""
-    identity = read_identity(connection)
-    if identity is None:
-        raise IdentityError("DATABASE_IDENTITY_MISSING")
     return identity
 
 
