@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -22,7 +22,8 @@ jobs:
       - run: python -m backend openapi --check
 
   app:
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 supports Noble's browser dependencies.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -51,25 +52,25 @@ jobs:
         run: npm run build
       - working-directory: app/web
         run: npm test
-      - name: Android debug build with compatible SDK
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;27.1.12297006 cmake;3.22.1
+      - name: Build Android synthetic debug APK
         working-directory: app/android
         shell: bash
         run: |
-          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          if [[ -n "$sdk" && -d "$sdk/platforms/android-37" && -d "$sdk/ndk/27.1.12297006" \
-            && -d "$sdk/build-tools/37.0.0" ]] \
-            && command -v java >/dev/null; then
-            profile_root="$RUNNER_TEMP/asec-android-testing"
-            (cd ../.. && python -m backend test-setup --root "$profile_root")
-            (cd ../.. && python -m backend --profile "$profile_root/deployment.toml" \
-              android-config --to "$profile_root/android.json")
-            ASEC_ANDROID_CONFIG="$profile_root/android.json" bash ./gradlew assembleSyntheticDebug
-          else
-            echo '::notice::Android debug build requires Android SDK/build-tools 37, NDK 27.1.12297006, and Java.'
-          fi
+          profile_root="$RUNNER_TEMP/asec-android-testing"
+          (cd ../.. && python -m backend test-setup --root "$profile_root")
+          (cd ../.. && python -m backend --profile "$profile_root/deployment.toml" \
+            android-config --to "$profile_root/android.json")
+          ASEC_ANDROID_CONFIG="$profile_root/android.json" bash ./gradlew assembleSyntheticDebug
 
   secret-scan:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:

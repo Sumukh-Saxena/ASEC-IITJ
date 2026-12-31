@@ -214,9 +214,33 @@ def test_ci_runs_app_checks_and_secret_scan_without_publishing_findings() -> Non
 
 def test_ci_uses_the_isolated_android_profile_and_runs_both_browser_projects() -> None:
     workflow = _read(".github/workflows/ci.yml")
+    assert re.findall(r"(?m)^    runs-on: (\S+)$", workflow) == ["ubuntu-24.04"] * 3
     assert "backend test-setup --root" in workflow
     assert "ASEC_ANDROID_CONFIG=" in workflow
     assert "assembleSyntheticDebug" in workflow
     assert "playwright install --with-deps chromium webkit" in workflow
     assert re.search(r"(?m)^\s*- working-directory: app/web\s*\n\s+run: npm test$", workflow)
+
+
+def test_ci_provisions_the_android_toolchain_before_running_the_build() -> None:
+    workflow = _read(".github/workflows/ci.yml")
+    app_job = workflow.split("\n  app:\n")[1].split("\n  secret-scan:")[0]
+    assert "actions/setup-java@" in app_job
+    assert "java-version: '17'" in app_job
+    assert "android-actions/setup-android@" in app_job
+    packages = re.search(r"(?m)^\s+packages: (.+)$", app_job)
+    assert packages is not None
+    assert set(packages[1].split()) >= {
+        "platform-tools",
+        "platforms;android-37.0",
+        "build-tools;37.0.0",
+        "ndk;27.1.12297006",
+        "cmake;3.22.1",
+    }
+    build = app_job.split("- name: Build Android synthetic debug APK\n")[1]
+    assert re.search(
+        r"(?m)^ {10}ASEC_ANDROID_CONFIG=.* bash \./gradlew assembleSyntheticDebug$", build
+    )
+    assert "if:" not in app_job
+    assert "continue-on-error:" not in app_job
 
